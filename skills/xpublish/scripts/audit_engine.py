@@ -771,6 +771,53 @@ def audit_pr_diff_invariants(
                 "(`gh pr list --state merged -L 5`) and `CONTRIBUTING.md` for owner format conventions."
             )
 
+    # BG-6: Non-blocking advisory for bare `#1..#99` ordinal/rank tokens in `--pr-body`
+    # that GitHub/GitLab auto-link to unrelated upstream issues.
+    if pr_body_path:
+        pr_body_file = Path(pr_body_path).resolve()
+        if pr_body_file.exists() and pr_body_file.is_file():
+            _audit_pr_body_bare_autolinks(pr_body_file, result)
+
+
+_PR_EXPLICIT_REF_RE = re.compile(
+    r"(?i)(?:fix(?:es|ed)?|close[sd]?|resolve[sd]?|part\s+of|address(?:es|ed)?|"
+    r"see|ref(?:erences?)?|issue|pr|pull|revert(?:s|ed)?|duplicate\s+of|"
+    r"depends\s+on|related\s+to|from|in)\s*$"
+)
+_PR_BARE_AUTOLINK_RE = re.compile(r"(?<![A-Za-z0-9_/&])#([1-9]\d?)(?![0-9A-Fa-f\w])")
+
+
+def _audit_pr_body_bare_autolinks(pr_body_file: Path, result: AuditResult):
+    """BG-6: Warn (Advisory only) on bare `#1..#99` prose tokens in PR bodies."""
+    try:
+        raw = pr_body_file.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return
+
+    cleaned = re.sub(r"<!--[\s\S]*?-->", "", raw)
+    cleaned = re.sub(r"(`{3,}|~{3,})[\s\S]*?\1", "", cleaned)
+    cleaned = re.sub(r"`[^`\n]+`", "", cleaned)
+    cleaned = re.sub(r"\[[^\]]*\]\([^)]*\)", "", cleaned)
+    cleaned = re.sub(r"https?://\S+", "", cleaned)
+
+    flagged_tokens = []
+    for match in _PR_BARE_AUTOLINK_RE.finditer(cleaned):
+        prefix = cleaned[max(0, match.start() - 32):match.start()]
+        if _PR_EXPLICIT_REF_RE.search(prefix):
+            continue
+        tok = f"#{match.group(1)}"
+        if tok not in flagged_tokens:
+            flagged_tokens.append(tok)
+
+    if flagged_tokens:
+        sample = ", ".join(flagged_tokens[:6])
+        result.add_warning(
+            f"PR body (`{pr_body_file.name}`) contains bare 1-2 digit `#N` prose token(s) "
+            f"({sample}) outside code spans/links that GitHub/GitLab auto-link to unrelated "
+            "upstream issues. Write `1st/2nd/3rd` or wrap rank markers in backticks (`` `#1` ``).",
+            str(pr_body_file),
+        )
+
 
 def audit_qgis_metadata(path: Path, result: AuditResult):
     """Audit QGIS metadata.txt for interpolation syntax, required fields, and versions."""

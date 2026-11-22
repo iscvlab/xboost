@@ -294,9 +294,10 @@ When contributing to external upstream repositories, enforce these five rules be
      2. **Recent Merged PR Exemplars (`gh pr list --state merged -L 5`)**: When no PR template file exists, inspect the last 3–5 merged PRs by core maintainers to match their title prefix (`fix(scope):` vs. `[BUG]`) and body layout.
      3. **`CONTRIBUTING.md` Prose Guidelines**: Satisfy all required content points within the template structure above.
    - Run `audit_engine.py <repo> --init-pr-body <draft_pr_body.md>` to extract a comment-stripped starter directly from the upstream template, then pass `--pr-body <draft_pr_body.md>` to `audit_engine.py <repo> --platform pr` to deterministically verify heading and checkbox parity before opening or updating the PR.
-3. **Closing Keyword Parity (`Fixes #N` vs. `Part of #N` / `Addresses #N`)**:
+3. **Closing Keyword Parity (`Fixes #N` vs. `Part of #N` / `Addresses #N`) & Bare `#N` Auto-Link Hygiene (`BG-6`)**:
    - Write auto-closing keywords (`Fixes #N`, `Closes #N`, `Resolves #N`) **only** when the PR satisfies `100%` of the issue's stated sub-requirements, acceptance checkboxes, and target platforms.
    - When a PR intentionally addresses a subset of a multi-part issue (or fixes one platform/module while leaving sibling items open), use non-closing references (`Part of #N` or `Addresses #N`) and explicitly state which items are covered vs. remaining so neither maintainers nor review bots flag a scope mismatch.
+   - Never leave bare ordinal/rank tokens (`#1`, `#2`, `#3`) outside backticks in upstream PR prose — GitHub/GitLab auto-link bare `#N` to unrelated upstream issues and emit irreversible timeline mentions; write `1st`/`2nd`/`3rd` or wrap rank markers in inline code (`` `#1` ``) and check with `audit_engine.py --platform pr --pr-body <draft.md>` (`BG-6`).
 4. **Diff-Scoped Hygiene, Commit Timestamp Freshness & Author Identity Parity (`audit_engine.py --platform pr`)**:
    - Always run `audit_engine.py` (`skills/xpublish/scripts/audit_engine.py`) with `--platform pr --pr-body <draft.md>` prior to `git push`.
    - Format and lint (`ruff`, `flake8`, `black`, `prettier`, `docformatter`) **strictly on touched lines/files** so the PR diff never includes unrelated style churn or fails on pre-existing upstream lint debt.

@@ -185,10 +185,11 @@ Whenever engineering across a multi-machine ecosystem (Windows, macOS, and Linux
   - Headless CLI agents execute lifecycle hooks (`PreToolUse`/`PostToolUse` in `hooks.json`) strictly as direct process invocations without a shell wrapper and **fail-closed** on non-zero exit codes.
   - Always use relative script filenames inside plugin hook definitions (never hardcoded user profile paths or shell-only `; exit 0` suffixes) so hooks work identically across IDE and CLI agents on all cloud-synced machines.
 5. **Encoding & Line Endings Standard**:
-  - Always enforce UTF-8 output streams in Python tools:
+  - Enforce UTF-8 output streams strictly inside standalone CLI entrypoints (`main()` / `if __name__ == "__main__":`)—never at importable library module top-level where importing mutates host test/server streams:
     ```python
-    if sys.stdout and hasattr(sys.stdout, "reconfigure"):
-        sys.stdout.reconfigure(encoding="utf-8")
+    if __name__ == "__main__":
+        if sys.stdout and hasattr(sys.stdout, "reconfigure"):
+            sys.stdout.reconfigure(encoding="utf-8")
     ```
   - Ensure git attributes enforce LF normalization to prevent CRLF sync churn across OneDrive or Git.
 6. **Atomic File Writes for Cloud Sync**:
