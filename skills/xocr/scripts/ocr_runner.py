@@ -52,9 +52,6 @@ __version__ = "2.4.0"
 sys.dont_write_bytecode = True
 warnings.filterwarnings("ignore", category=UserWarning)
 
-if sys.stdout and hasattr(sys.stdout, "reconfigure"):
-    sys.stdout.reconfigure(encoding="utf-8")
-
 XOCR_PROFILES = ("auto", "nano", "edge", "workstation", "max")
 XOCR_REGIMES = (
     "DIGITAL_TEXT_TABLE",
@@ -3317,7 +3314,7 @@ def _tokenize_sniper_text(text):
     for run in re.findall(r"[\u0e00-\u0e7f]+", norm):
         if len(run) >= 3:
             for i in range(len(run) - 2):
-                tokens.append(run[i : i + 3])
+                tokens.append(run[i:i + 3])
         elif len(run) == 2:
             tokens.append(run)
 
@@ -7210,6 +7207,8 @@ def run_self_test(profile="nano", genomes_file=None):
 
 
 def main():
+    if sys.stdout and hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")
     parser = argparse.ArgumentParser(
         description="XOCR v2.4.0 — 5-Profile PDF, CAD Drawing & Table AI Engine"
     )

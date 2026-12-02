@@ -50,9 +50,9 @@ Run the deterministic context analyzer ([`scripts/check_context.py`](scripts/che
 *(Optional flags:
 - `--conv-id <id_or_prefix>`: Target a specific session UUID or prefix.
 - `--transcript <path>`: Inspect any agent's explicit `.jsonl` session transcript file directly.
-- `--tokens` / `--days <N>` / `--all-time`: Aggregate cross-session token telemetry (`input_tokens`, `cache_read_tokens`, `output_tokens`, `thinking_tokens`, and `subagents_spawned`), including a monthly breakdown table.
-- `--json`: Output structured JSON.
-By default, `check_context.py` automatically filters out isolated subagent transcripts so it always inspects the active main user conversation).*
+- `--tokens` / `--days <N>` / `--all-time`: Aggregate cross-session token telemetry (`input_tokens`, `cache_read_tokens`, `output_tokens`, `models`, `subagents_spawned`, `swarm_workers_added`, `workflows_run`, and `user_conversations` vs `worker_conversations`), including top models and monthly breakdown tables.
+- `--json`: Output structured JSON including `model`/`models`, `latest_step_prompt_tokens` & `peak_step_prompt_tokens` (`input_tokens + cache_read_tokens` per step, capturing true context-window occupancy on `/swarm` coordinators), `direct_subagents`, `swarm_workers_added`, `workflows_run`, and non-fabricated `thinking_chars` (plus exact `thinking_tokens` only when reported by the backend).
+By default, `check_context.py` automatically filters out isolated subagent/worker transcripts so it always inspects the active main user conversation).*
 
 ### Step 2: Evaluate the 2D Health Rubric (Cumulative Round × Active Window Pressure)
 
@@ -80,5 +80,6 @@ The script parses `transcript.jsonl` `CHECKPOINT` boundaries (typically triggere
 
 - [ ] `check_context.py` executed cleanly without runtime errors or external dependencies.
 - [ ] Subagent transcripts and self-referential tool outputs excluded from checkpoint counts.
-- [ ] Compaction round (with exact checkpoint step indices), active window load (`%`), and total steps reported accurately.
+- [ ] Compaction round (with exact checkpoint step indices), active window load (`%`), peak single-step prompt tokens, active model, and total steps reported accurately.
+- [ ] Direct subagents, `/swarm` workers (`tasks`/`n`-aware), and `run_workflow` invocations accounted for accurately without fabricating `thinking_tokens`.
 - [ ] Objective health assessment delivered using the 4-tier rubric.

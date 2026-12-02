@@ -9,6 +9,7 @@ import sys
 import os
 import re
 import ast
+import json
 import argparse
 import subprocess
 import configparser
@@ -18,10 +19,6 @@ from urllib.parse import unquote
 
 # Prevent bytecode debris in audited directories
 sys.dont_write_bytecode = True
-
-# Enforce UTF-8 standard output
-if sys.stdout and hasattr(sys.stdout, "reconfigure"):
-    sys.stdout.reconfigure(encoding="utf-8")
 
 # ---------------------------------------------------------------------------
 # High-Entropy & API Key Patterns
@@ -88,6 +85,43 @@ PLACEHOLDER_GIT_AUTHORS = {
     "user", "admin", "administrator", "root", "ubuntu", "runner", "default", "owner", "pc", "desktop"
 }
 
+ANCESTRY_MAX_COMMITS = 200
+ANCESTRY_MAX_PATCH_BYTES = 5 * 1024 * 1024  # 5 MiB
+
+_SENSITIVE_EXACT_FILENAMES = {
+    ".env",
+    "id_rsa",
+    "id_ed25519",
+    "id_ecdsa",
+    "id_dsa",
+    "credentials.json",
+    "client_secret.json",
+    "service_account.json",
+    "service-account.json",
+    ".npmrc",
+    ".pypirc",
+    ".netrc",
+    "secrets.json",
+    "secrets.yaml",
+    "secrets.yml",
+    "secrets.toml",
+    "secrets.env",
+    "token.json",
+    "tokens.json",
+}
+_SENSITIVE_KEY_EXTS = {".pem", ".key", ".p12", ".pfx", ".jks", ".keystore", ".kdbx"}
+_SENSITIVE_CONFIG_EXTS = {
+    "", ".json", ".yaml", ".yml", ".toml", ".ini", ".cfg", ".conf", ".env", ".txt", ".xml", ".properties", ".dat",
+}
+_SENSITIVE_ENV_ALLOW_SUFFIXES = (".example", ".sample", ".template", ".dist", ".defaults", ".schema")
+_SENSITIVE_NAME_EXCLUDES = ("example", "sample", "template", "dummy", "mock", "fixture", "tokenizer")
+_SENSITIVE_EXCLUDED_DIRS = {
+    "test", "tests", "doc", "docs", "example", "examples", "sample", "samples", "fixture", "fixtures",
+}
+_SENSITIVE_STEM_TOKENS = (
+    "secret", "token", "credential", "apikey", "api_key", "private_key", "passwd", "password",
+)
+
 
 class AuditResult:
     def __init__(self):
@@ -107,7 +141,13 @@ class AuditResult:
         self.warnings.append(f"{prefix}{msg}")
 
 
-def scan_line_for_secrets_and_paths(line: str, file_str: str, line_no: int, result: AuditResult):
+def scan_line_for_secrets_and_paths(
+    line: str,
+    file_str: str,
+    line_no: int,
+    result: AuditResult,
+    context_prefix: str = "",
+):
     """Inspect a single line of text for secrets, tokens, or hardcoded machine user paths."""
     clean_line = line.strip()
     if clean_line.startswith("#") and "pattern" in clean_line.lower():
@@ -133,14 +173,16 @@ def scan_line_for_secrets_and_paths(line: str, file_str: str, line_no: int, resu
             ):
                 continue
             masked = matched_val[:4] + "..." + matched_val[-4:] if len(matched_val) > 8 else "***"
-            result.add_blocking(f"Potential {label} detected: `{masked}`", file_str, line_no)
+            result.add_blocking(f"{context_prefix}Potential {label} detected: `{masked}`", file_str, line_no)
 
     for label, pat in PATH_PATTERNS:
         for match in pat.finditer(clean_line):
             matched_path = match.group(1).lower()
             if not any(allowed in matched_path for allowed in EXCLUDED_PATH_ALLOWLIST):
                 result.add_blocking(
-                    f"Hardcoded absolute machine user path ({label}): `{match.group(1)}`", file_str, line_no
+                    f"{context_prefix}Hardcoded absolute machine user path ({label}): `{match.group(1)}`",
+                    file_str,
+                    line_no,
                 )
 
 
@@ -778,6 +820,315 @@ def audit_pr_diff_invariants(
         if pr_body_file.exists() and pr_body_file.is_file():
             _audit_pr_body_bare_autolinks(pr_body_file, result)
 
+    # 7. Public-Push Commit Ancestry Gate (`<ancestry_base>..HEAD`)
+    audit_commit_ancestry(target, result, platform="pr", base_ref=base_ref)
+
+
+def _run_git_text(target: Path, args: List[str]) -> Tuple[int, str]:
+    """Run a read-only git command with UTF-8 safe decoding and return (returncode, stdout)."""
+    try:
+        proc = subprocess.run(
+            ["git", "-c", "core.quotepath=false", "-C", str(target)] + args,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            check=False,
+        )
+        return proc.returncode, proc.stdout or ""
+    except OSError:
+        return 127, ""
+
+
+def _is_sensitive_deleted_path(rel_path: str) -> bool:
+    """Return True if a deleted git path matches a credential, key, or secret config file."""
+    norm = rel_path.replace("\\", "/").strip()
+    if not norm:
+        return False
+    parts = [p.lower() for p in norm.split("/") if p]
+    if not parts:
+        return False
+    basename = parts[-1]
+    parent_dirs = set(parts[:-1])
+    ext = Path(basename).suffix.lower()
+
+    if basename == ".env":
+        return True
+    if basename.startswith(".env."):
+        return not any(basename.endswith(sfx) for sfx in _SENSITIVE_ENV_ALLOW_SUFFIXES)
+
+    if basename in _SENSITIVE_EXACT_FILENAMES:
+        return True
+
+    if ext in _SENSITIVE_KEY_EXTS:
+        return not any(m in basename for m in ("example", "sample", "template", "dummy", "mock", "fixture"))
+
+    if ext in _SENSITIVE_CONFIG_EXTS and not (parent_dirs & _SENSITIVE_EXCLUDED_DIRS):
+        if any(m in basename for m in _SENSITIVE_NAME_EXCLUDES):
+            return False
+        if basename.startswith("test_") or "_test." in basename or ".test." in basename:
+            return False
+        stem = basename[:-len(ext)] if ext else basename
+        if any(tok in stem for tok in _SENSITIVE_STEM_TOKENS):
+            return True
+
+    return False
+
+
+def audit_commit_ancestry(
+    target_dir: Path,
+    result: AuditResult,
+    platform: str = "github",
+    base_ref: str = "",
+) -> None:
+    """
+    Public-Push Commit Ancestry Gate (`<ancestry_base>..HEAD`) for `--platform pr` and `--platform github`.
+    1. Resolves `<ancestry_base>` via explicit `base_ref` or `git merge-base HEAD <ref>` across
+       `@{upstream}`, `origin/main`, `origin/master`, `main`, `master`.
+    2. Blocks deleted sensitive/credential files in ancestry (`git log --diff-filter=D`).
+    3. Blocks secrets and hardcoded Dual-OS machine user paths on added (`+`) lines across all
+       unpushed commits in `<ancestry_base>..HEAD` (bounded at 200 commits / 5 MiB patch).
+    4. Emits a concise Advisory notice when `> 1` unpushed commits were audited under `--platform github`
+       or `--platform pr` without an explicit `--base-ref` (reminding to branch cleanly off `R_pub/<base>`).
+    """
+    target = Path(target_dir).resolve()
+    plat = (platform or "github").lower()
+    explicit_base = (base_ref or "").strip()
+
+    rc_wt, out_wt = _run_git_text(target, ["rev-parse", "--is-inside-work-tree"])
+    if rc_wt != 0 or out_wt.strip().lower() != "true":
+        return
+
+    rc_head, out_head = _run_git_text(target, ["rev-parse", "--verify", "--quiet", "HEAD^{commit}"])
+    if rc_head != 0 or not out_head.strip():
+        return
+    head_sha = out_head.strip()
+
+    _, branch_out = _run_git_text(target, ["rev-parse", "--abbrev-ref", "HEAD"])
+    current_branch = branch_out.strip()
+
+    ancestry_base = ""
+    base_label = ""
+    n_commits = 0
+
+    if explicit_base:
+        rc_ref, out_ref = _run_git_text(target, ["rev-parse", "--verify", "--quiet", f"{explicit_base}^{{commit}}"])
+        if rc_ref != 0 or not out_ref.strip():
+            result.add_warning(
+                f"Explicit `--base-ref` (`{explicit_base}`) could not be resolved for commit-ancestry audit.",
+                str(target),
+            )
+            return
+        ref_sha = out_ref.strip()
+        if ref_sha == head_sha:
+            return
+        rc_mb, out_mb = _run_git_text(target, ["merge-base", "HEAD", ref_sha])
+        cand_base = out_mb.strip() if rc_mb == 0 and out_mb.strip() else ref_sha
+        if cand_base == head_sha:
+            return
+        rc_cnt, out_cnt = _run_git_text(target, ["rev-list", "--count", f"{cand_base}..HEAD"])
+        if rc_cnt != 0 or not out_cnt.strip().isdigit() or int(out_cnt.strip()) == 0:
+            return
+        ancestry_base = cand_base
+        base_label = explicit_base
+        n_commits = int(out_cnt.strip())
+    else:
+        candidate_refs = ("@{upstream}", "origin/main", "origin/master", "main", "master")
+        for cand in candidate_refs:
+            rc_ref, out_ref = _run_git_text(target, ["rev-parse", "--verify", "--quiet", f"{cand}^{{commit}}"])
+            if rc_ref != 0 or not out_ref.strip():
+                continue
+            ref_sha = out_ref.strip()
+            if ref_sha == head_sha:
+                if cand == "@{upstream}" and current_branch in {"main", "master"}:
+                    return
+                continue
+            rc_mb, out_mb = _run_git_text(target, ["merge-base", "HEAD", ref_sha])
+            if rc_mb != 0 or not out_mb.strip():
+                continue
+            mb_sha = out_mb.strip()
+            if mb_sha == head_sha:
+                continue
+            rc_cnt, out_cnt = _run_git_text(target, ["rev-list", "--count", f"{mb_sha}..HEAD"])
+            if rc_cnt == 0 and out_cnt.strip().isdigit() and int(out_cnt.strip()) > 0:
+                ancestry_base = mb_sha
+                base_label = cand
+                n_commits = int(out_cnt.strip())
+                break
+
+    if not ancestry_base or n_commits <= 0:
+        return
+
+    rev_range = f"{ancestry_base}..HEAD"
+    blocking_before = len(result.blocking_errors)
+
+    # (a) Deleted sensitive/credential files in commit ancestry
+    del_cmd = [
+        "log",
+        "--diff-filter=D",
+        "--name-only",
+        "--format=COMMIT:%h",
+        f"-n{ANCESTRY_MAX_COMMITS}",
+        rev_range,
+    ]
+    rc_del, out_del = _run_git_text(target, del_cmd)
+    if rc_del == 0 and out_del:
+        cur_sha = ""
+        seen_del: Set[Tuple[str, str]] = set()
+        for raw_line in out_del.splitlines():
+            ln = raw_line.strip()
+            if not ln:
+                continue
+            if ln.startswith("COMMIT:"):
+                cur_sha = ln.split(":", 1)[1].strip()
+                continue
+            if cur_sha and _is_sensitive_deleted_path(ln):
+                key = (cur_sha, ln)
+                if key not in seen_del:
+                    seen_del.add(key)
+                    result.add_blocking(
+                        f"Commit ancestry ({cur_sha}): deleted sensitive/credential file `{ln}` remains "
+                        f"recoverable in unpushed Git history (`{base_label}..HEAD`). Rewrite history or "
+                        "re-branch cleanly off `R_pub/<base>` before pushing.",
+                        ln,
+                    )
+
+    # (b) Leaked secrets & hardcoded machine user paths on added lines across ancestor commits
+    if n_commits > ANCESTRY_MAX_COMMITS:
+        result.add_warning(
+            f"Commit ancestry audit capped at the most recent {ANCESTRY_MAX_COMMITS} of {n_commits} commits "
+            f"in `{base_label}..HEAD`. Pass a narrower `--base-ref` to inspect older commits.",
+            str(target),
+        )
+
+    patch_cmd = [
+        "git",
+        "-c",
+        "core.quotepath=false",
+        "-C",
+        str(target),
+        "log",
+        "-p",
+        "--no-color",
+        "--no-ext-diff",
+        "-U0",
+        f"-n{ANCESTRY_MAX_COMMITS}",
+        "--format=COMMIT_ANCESTRY_MARKER:%h",
+        rev_range,
+    ]
+    hunk_re = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@")
+    bytes_read = 0
+    patch_truncated = False
+    cur_sha = ""
+    cur_file = ""
+    in_binary = False
+    in_hunk = False
+    cur_new_line = 0
+
+    try:
+        proc = subprocess.Popen(
+            patch_cmd,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+        )
+        try:
+            if proc.stdout is not None:
+                for raw_bytes in proc.stdout:
+                    bytes_read += len(raw_bytes)
+                    if bytes_read > ANCESTRY_MAX_PATCH_BYTES:
+                        patch_truncated = True
+                        break
+                    line = raw_bytes.decode("utf-8", errors="replace").rstrip("\r\n")
+                    if line.startswith("COMMIT_ANCESTRY_MARKER:"):
+                        cur_sha = line.split(":", 1)[1].strip()
+                        cur_file = ""
+                        in_binary = False
+                        in_hunk = False
+                        cur_new_line = 0
+                    elif line.startswith("diff --git "):
+                        cur_file = ""
+                        in_binary = False
+                        in_hunk = False
+                        cur_new_line = 0
+                    elif line == "GIT binary patch" or (
+                        line.startswith("Binary files ") and line.endswith(" differ")
+                    ):
+                        in_binary = True
+                        in_hunk = False
+                    elif line.startswith("+++ b/"):
+                        cur_file = line[6:]
+                        in_hunk = False
+                    elif line.startswith('+++ "b/') and line.endswith('"'):
+                        cur_file = line[7:-1]
+                        in_hunk = False
+                    elif line.startswith("+++ /dev/null"):
+                        cur_file = ""
+                        in_hunk = False
+                    elif not in_binary and cur_file and line.startswith("@@ "):
+                        m = hunk_re.match(line)
+                        if m:
+                            cur_new_line = int(m.group(1))
+                            in_hunk = True
+                    elif in_hunk and not in_binary and cur_file:
+                        if line.startswith("+") and not line.startswith("+++ "):
+                            added_text = line[1:]
+                            if len(added_text) <= 65536:
+                                scan_line_for_secrets_and_paths(
+                                    added_text,
+                                    cur_file,
+                                    cur_new_line,
+                                    result,
+                                    context_prefix=f"Commit ancestry ({cur_sha}): ",
+                                )
+                            cur_new_line += 1
+                        elif line.startswith(" "):
+                            cur_new_line += 1
+                        elif line.startswith("-") or line.startswith("\\"):
+                            pass
+                        else:
+                            in_hunk = False
+        finally:
+            if patch_truncated:
+                proc.terminate()
+                try:
+                    proc.wait(timeout=3)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+                    proc.wait(timeout=3)
+            if proc.stdout is not None:
+                proc.stdout.close()
+            if not patch_truncated:
+                proc.wait(timeout=10)
+    except OSError as exc:
+        result.add_warning(f"Commit ancestry patch scan could not execute: {exc}", str(target))
+
+    if patch_truncated:
+        max_mb = ANCESTRY_MAX_PATCH_BYTES // (1024 * 1024)
+        result.add_warning(
+            f"Commit ancestry patch scan capped at {max_mb} MiB in `{base_label}..HEAD`. "
+            "Inspect remaining commits manually or pass a narrower `--base-ref`.",
+            str(target),
+        )
+
+    # (c) Multi-commit unpushed ancestry advisory notice
+    if n_commits > 1 and (plat == "github" or (plat == "pr" and not explicit_base)):
+        result.add_warning(
+            f"Multi-commit unpushed ancestry audited: {n_commits} commits in `{base_label}..HEAD` "
+            f"(base `{ancestry_base[:7]}`). If descended from a private or embargoed lineage, "
+            "re-branch cleanly off the public remote base (`R_pub/<base>`) before pushing.",
+            str(target),
+        )
+
+    ancestry_blocking = len(result.blocking_errors) - blocking_before
+    if ancestry_blocking == 0:
+        print(f"  ✓ Commit Ancestry Gate (`{base_label}..HEAD`, {n_commits} commit(s)): 100% CLEAN")
+    else:
+        print(
+            f"  ❌ Commit Ancestry Gate (`{base_label}..HEAD`, {n_commits} commit(s)): "
+            f"{ancestry_blocking} blocking finding(s)"
+        )
+
 
 _PR_EXPLICIT_REF_RE = re.compile(
     r"(?i)(?:fix(?:es|ed)?|close[sd]?|resolve[sd]?|part\s+of|address(?:es|ed)?|"
@@ -1024,6 +1375,9 @@ def run_audit(
         if not sample_gh:
             result.add_warning("No sample `.gh` canvas found. Recommended for Food4Rhino.")
 
+    elif platform.lower() == "github":
+        audit_commit_ancestry(target, result, platform="github", base_ref=base_ref)
+
     # 6. License & README (skipped for skill profile)
     if platform.lower() != "skill":
         has_readme = any(f.name.lower().startswith("readme") for f in all_files)
@@ -1038,6 +1392,108 @@ def run_audit(
                 result.add_warning("Missing LICENSE file.")
 
     return result
+
+
+LEGACY_REMOVED_TOOLS_RE = re.compile(
+    r"\b(view_file|write_to_file|replace_file_content|multi_replace_file_content|"
+    r"read_url_content|task_boundary|notify_user)\b"
+)
+SKILL_MD_MAX_BYTES = 20480  # 20 KB advisory ceiling to catch dense line-compression walls
+
+
+def _is_dont_write_bytecode_assign(stmt: ast.AST) -> bool:
+    """Return True if top-level AST statement assigns `sys.dont_write_bytecode = True`."""
+    if not isinstance(stmt, ast.Assign):
+        return False
+    if not (isinstance(stmt.value, ast.Constant) and stmt.value.value is True):
+        return False
+    for tgt in stmt.targets:
+        if (
+            isinstance(tgt, ast.Attribute)
+            and isinstance(tgt.value, ast.Name)
+            and tgt.value.id == "sys"
+            and tgt.attr == "dont_write_bytecode"
+        ):
+            return True
+    return False
+
+
+def _is_main_guard(stmt: ast.AST) -> bool:
+    """Return True if AST statement is `if __name__ == '__main__':`."""
+    if not isinstance(stmt, ast.If) or not isinstance(stmt.test, ast.Compare):
+        return False
+    cmp = stmt.test
+    if len(cmp.ops) != 1 or not isinstance(cmp.ops[0], ast.Eq) or len(cmp.comparators) != 1:
+        return False
+    left, right = cmp.left, cmp.comparators[0]
+    return (
+        isinstance(left, ast.Name)
+        and left.id == "__name__"
+        and isinstance(right, ast.Constant)
+        and right.value == "__main__"
+    ) or (
+        isinstance(right, ast.Name)
+        and right.id == "__name__"
+        and isinstance(left, ast.Constant)
+        and left.value == "__main__"
+    )
+
+
+def _find_top_level_reconfigure_lines(tree: ast.Module) -> List[int]:
+    """Return line numbers of module top-level `sys.stdout.reconfigure` / `sys.stderr.reconfigure` calls."""
+    hits: List[int] = []
+
+    class _TopLevelVisitor(ast.NodeVisitor):
+        def visit_FunctionDef(self, node):
+            return
+
+        def visit_AsyncFunctionDef(self, node):
+            return
+
+        def visit_ClassDef(self, node):
+            return
+
+        def visit_Lambda(self, node):
+            return
+
+        def visit_If(self, node):
+            if _is_main_guard(node):
+                return
+            self.generic_visit(node)
+
+        def visit_Call(self, node):
+            if (
+                isinstance(node.func, ast.Attribute)
+                and node.func.attr == "reconfigure"
+                and isinstance(node.func.value, ast.Attribute)
+                and isinstance(node.func.value.value, ast.Name)
+                and node.func.value.value.id == "sys"
+                and node.func.value.attr in {"stdout", "stderr"}
+            ):
+                hits.append(getattr(node, "lineno", 0))
+            self.generic_visit(node)
+
+    visitor = _TopLevelVisitor()
+    for stmt in tree.body:
+        visitor.visit(stmt)
+    return hits
+
+
+def _load_optional_excluded_skills(target: Path) -> Set[str]:
+    """Load sibling `skills.json` `exclude` list only when present locally (100% portable when absent)."""
+    skills_json = target.parent.parent / "skills.json"
+    if not skills_json.is_file():
+        return set()
+    try:
+        data = json.loads(skills_json.read_text(encoding="utf-8", errors="replace"))
+    except (OSError, ValueError):
+        return set()
+    if not isinstance(data, dict):
+        return set()
+    raw_excl = data.get("exclude", [])
+    if not isinstance(raw_excl, list):
+        return set()
+    return {str(item).strip() for item in raw_excl if isinstance(item, str) and str(item).strip()}
 
 
 def audit_skill_invariants(target: Path, result: AuditResult):
@@ -1072,10 +1528,18 @@ def audit_skill_invariants(target: Path, result: AuditResult):
         )
 
     try:
-        content = skill_md.read_text(encoding="utf-8", errors="replace")
+        raw_skill_bytes = skill_md.read_bytes()
     except Exception as e:
         result.add_blocking(f"Failed to read `SKILL.md`: {e}", str(skill_md))
         return
+
+    if b"\r\n" in raw_skill_bytes:
+        result.add_warning(
+            "`SKILL.md` contains Windows CRLF (`\\r\\n`) line endings. Normalize to UTF-8 LF (`\\n`).",
+            str(skill_md),
+        )
+
+    content = raw_skill_bytes.decode("utf-8", errors="replace")
 
     lines = content.splitlines()
     if not lines or lines[0].strip() != "---":
@@ -1125,6 +1589,7 @@ def audit_skill_invariants(target: Path, result: AuditResult):
 
     # 1. Check Name
     name = fm_data.get("name")
+    name_str = ""
     name_regex = re.compile(r"^[a-z0-9-]+$")
     if not name:
         result.add_blocking("Frontmatter missing mandatory field: `name`", str(skill_md))
@@ -1188,7 +1653,7 @@ def audit_skill_invariants(target: Path, result: AuditResult):
             str(skill_md),
         )
 
-    # 4. Anti-Hardcoded Bucket 3 Quotas, Over-Specific Equations & Persona/Project Neutrality Scanner
+    # 4. Anti-Hardcoded Bucket 3 Quotas, Byte Budget, Excluded-Skill Refs, Legacy Tools & Persona Scanner
     if len(lines) > 500:
         result.add_warning(
             f"`SKILL.md` is {len(lines)} lines long (>500-line budget). "
@@ -1196,6 +1661,23 @@ def audit_skill_invariants(target: Path, result: AuditResult):
             "to prevent skill Sprawl.",
             str(skill_md),
         )
+    if len(raw_skill_bytes) > SKILL_MD_MAX_BYTES:
+        result.add_warning(
+            f"`SKILL.md` is {len(raw_skill_bytes):,} bytes ({len(raw_skill_bytes) / 1024:.1f} KB > 20 KB budget). "
+            "Disclose deep reference tables into `references/*.md` instead of compressing dense walls of text.",
+            str(skill_md),
+        )
+
+    excluded_skills = _load_optional_excluded_skills(target) - {target.name, name_str}
+    excluded_skill_pat = (
+        re.compile(
+            r"(?<![A-Za-z0-9_./:-])/("
+            + "|".join(re.escape(sk) for sk in sorted(excluded_skills, key=len, reverse=True))
+            + r")(?![A-Za-z0-9_-])"
+        )
+        if excluded_skills
+        else None
+    )
 
     persona_pat = re.compile(
         r"(?i)\b(my\s+(?:laptop|home\s+pc|desktop\s+pc|workstation|personal\s+pc|"
@@ -1228,7 +1710,39 @@ def audit_skill_invariants(target: Path, result: AuditResult):
         "over-specific",
         "❌",
     )
+    legacy_skip_tags = (
+        "deprecated",
+        "removed",
+        "legacy",
+        "instead of",
+        "never",
+        "do not",
+        "don't",
+        "forbidden",
+        "anti-pattern",
+        "migrated",
+        "renamed",
+        "replaced by",
+        "changelog",
+        "❌",
+    )
+    in_fence = False
+    fence_char = ""
+    fence_len = 0
     for i, line in enumerate(lines, 1):
+        m_fence = re.match(r"^\s*(`{3,}|~{3,})", line)
+        if m_fence:
+            tok = m_fence.group(1)
+            if not in_fence:
+                in_fence = True
+                fence_char = tok[0]
+                fence_len = len(tok)
+            elif tok[0] == fence_char and len(tok) >= fence_len:
+                in_fence = False
+                fence_char = ""
+                fence_len = 0
+            continue
+
         m_pers = persona_pat.search(line)
         if m_pers:
             result.add_warning(
@@ -1257,6 +1771,28 @@ def audit_skill_invariants(target: Path, result: AuditResult):
                     i,
                 )
 
+        if not in_fence:
+            low_line = line.lower()
+            is_neg_or_changelog = any(tag in line for tag in negation_tags) or any(
+                tag in low_line for tag in legacy_skip_tags
+            )
+            if not is_neg_or_changelog:
+                if excluded_skill_pat is not None:
+                    for m_ex in excluded_skill_pat.finditer(line):
+                        result.add_warning(
+                            f"Reference to locally excluded skill `/{m_ex.group(1)}` "
+                            "(listed in sibling `skills.json` `exclude`). Remove or replace with an active skill.",
+                            str(skill_md),
+                            i,
+                        )
+                for m_leg in LEGACY_REMOVED_TOOLS_RE.finditer(line):
+                    result.add_warning(
+                        f"Legacy removed tool name `{m_leg.group(1)}` referenced. "
+                        "Use current native tools (`read_file`, `write_file`, `edit_file`, `search_web`).",
+                        str(skill_md),
+                        i,
+                    )
+
     # 5. Markdown Links, Forward-Slash & Zero-LaTeX Typography Audit
     latex_macro_pat = re.compile(r"\\(?:rightarrow|leftarrow|leftrightarrow|times|approx|pm|leq|geq)\b")
     for md_file in target.rglob("*.md"):
@@ -1279,7 +1815,8 @@ def audit_skill_invariants(target: Path, result: AuditResult):
 
         for m in re.finditer(r"\[([^\]]+)\]\(([^)]+)\)", clean_md):
             link_text, raw_url = m.group(1), m.group(2).strip()
-            link_url = raw_url.split()[0].strip("<>") if raw_url else ""
+            raw_token = raw_url.split()[0] if raw_url else ""
+            link_url = raw_token.strip("<>")
             if "\\" in link_url:
                 result.add_blocking(
                     f"Markdown link contains backslash: `[{link_text}]({link_url})`. "
@@ -1302,39 +1839,56 @@ def audit_skill_invariants(target: Path, result: AuditResult):
                 )
             ):
                 rel_clean = unquote(link_url.split("#")[0].split("?")[0].strip())
-                if rel_clean:
+                is_placeholder_link = bool(re.search(r"<[^>\s/\\]+>", raw_token))
+                if rel_clean and not is_placeholder_link:
                     target_file = (md_file.parent / rel_clean).resolve()
                     if not target_file.exists():
-                        result.add_warning(
+                        result.add_blocking(
                             f"Broken relative markdown link: `[{link_text}]({link_url})` (file not found)",
                             str(md_file),
                         )
 
-    # 6. Helper Scripts Audit
+    # 6. Helper Scripts Audit (AST placement guards)
     scripts_dir = target / "scripts"
     if scripts_dir.exists() and scripts_dir.is_dir():
         for py_file in scripts_dir.rglob("*.py"):
             try:
                 py_src = py_file.read_text(encoding="utf-8", errors="replace")
-                ast.parse(py_src, filename=str(py_file))
+                tree = ast.parse(py_src, filename=str(py_file))
             except SyntaxError as se:
                 result.add_blocking(f"Python SyntaxError in helper script: {se}", str(py_file), se.lineno or 0)
+                continue
             except Exception as e:
                 result.add_warning(f"Could not parse script: {e}", str(py_file))
                 continue
+
+            if not any(_is_dont_write_bytecode_assign(stmt) for stmt in tree.body):
+                result.add_warning(
+                    "Helper script lacks module top-level `sys.dont_write_bytecode = True` guard "
+                    "(must sit at module top-level, not inside `main()`, to prevent `__pycache__` debris)",
+                    str(py_file),
+                )
+
+            top_rec_lines = _find_top_level_reconfigure_lines(tree)
+            for rec_line in top_rec_lines:
+                result.add_warning(
+                    "Module top-level `sys.stdout.reconfigure` / `sys.stderr.reconfigure` detected. "
+                    "Move stream reconfiguration strictly inside `main()` or `if __name__ == '__main__':` "
+                    "to avoid mutating streams on import.",
+                    str(py_file),
+                    rec_line,
+                )
 
             if "sys.stdout" not in py_src or "reconfigure" not in py_src:
                 result.add_warning(
                     "Helper script lacks UTF-8 `sys.stdout.reconfigure(encoding='utf-8')` guard", str(py_file)
                 )
-            if "dont_write_bytecode" not in py_src:
-                result.add_warning(
-                    "Helper script lacks `sys.dont_write_bytecode = True` guard (risks `__pycache__` debris)",
-                    str(py_file),
-                )
 
 
 def main():
+    if sys.stdout and hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")
+
     parser = argparse.ArgumentParser(
         description="Universal Package, Upstream PR & Release Pre-Flight Audit Engine (/xpublish)"
     )
@@ -1348,7 +1902,10 @@ def main():
     parser.add_argument(
         "--base-ref",
         default="",
-        help="Explicit git base ref for --platform pr diff comparison (default: working tree or HEAD~1)",
+        help=(
+            "Explicit git base ref for --platform pr diff comparison (default: working tree or HEAD~1) "
+            "and --platform pr/github commit-ancestry audit (<base>..HEAD)"
+        ),
     )
     parser.add_argument(
         "--pr-body",

@@ -1,100 +1,75 @@
 ---
 name: xmouse
 description: >
-  Non-intrusive Multi-Agent Ghost Mouse, Hybrid UIA + Set-of-Mark desktop controller, and Visual Multi-Cursor HUD (/xmouse).
-  Use when running /xmouse, clicking/typing/scrolling windows in the background without moving the physical cursor, inspecting UIA trees, or rendering Set-of-Mark grids.
-  Do NOT use for browser-only DOM scraping (/browser) or static PDF OCR (/xocr).
+  CAD/GIS opaque-canvas Set-of-Mark (SoM) grids, Human Reflex Yield drags (< 10 ms), and classic Win32/MFC dialog automation (/xmouse).
+  Use when targeting opaque 3D viewport SoM grids or reflex-monitored CAD drags.
+  Do NOT use for general UIA/Electron/WPF/WinUI3 apps, hotkeys, or macOS/Linux (/cua-driver), browser webviews (/browser), or PDF OCR (/xocr).
 ---
 
-# XMouse Ghost Engine & Multi-Agent Desktop Controller (`/xmouse` v1.0.0)
+# XMouse CAD Canvas & Reflex Companion (`/xmouse` v1.0.0)
 
-OS-native, non-intrusive computer-use engine (`/xmouse`, package `@iscvlab/xmouse`) engineered for **zero physical cursor hijacking (`0.0 px` delta)**, **`< 5 ms` Hybrid UIA + Set-of-Mark (`SoM`) targeting**, **click-through Multi-Agent Visual Cursor HUDs (`Agent-1..N`)**, and **`< 10 ms` human Reflex Yield**.
+Lightweight, zero-binary Windows companion engine (`/xmouse`, package `@iscvlab/xmouse`, pure Python `ctypes` + `Pillow`, zero telemetry, zero AGPL) paired with `/cua-driver`.
 
-Red failure modes prevented:
-1. Hijacking the human user's physical mouse cursor (`SetCursorPos` / `pyautogui`) and stealing window focus while the user is working.
-2. Taking slow full-screen Vision LLM screenshots (`400+ ms`, `1,500+` tokens) when the OS Accessibility / Win32 UIA tree resolves exact control coordinates in `< 1 ms`.
-3. Colliding on a single shared hardware cursor when multiple `/xultra` subagents automate distinct desktop windows concurrently.
-4. Fighting the human user during physical viewport drags instead of yielding control within `< 10 ms` on human mouse delta.
+### Hybrid Role Split (`Option 1`: `/cua-driver` Primary + `/xmouse` Companion)
+- **Use `/xmouse` for**:
+  1. **Zero-AGPL `Set-of-Mark` (`SoM`) Coordinate Grids (`xmouse_som_capture`)**: Exact area-conserving numbered grids (`1..K`, `∑ cell_area == W × H`) over opaque 3D CAD/GIS/OpenGL viewports (Rhino, QGIS, Blender) where OS accessibility trees are empty.
+  2. **Human Reflex Yield Physical Move & Drag (`xmouse_reflex_move`, `xmouse_reflex_drag`)**: Cubic Hermite trajectories (`left`, `right`, or `middle` CAD orbit/pan) boosted with `winmm.timeBeginPeriod(1)` that immediately abort and release mouse buttons in `< 10 ms` if the user moves the physical mouse (`tolerance_px`) or hits `failsafe_xy` (`(0, 0)`).
+  3. **Classic Win32/MFC Zero-Cursor-Delta Dialog Fallback**: Background clicks/text/scroll (`BM_CLICK`, `WM_*BUTTON*`, `WM_MOUSEWHEEL`, guarded `WM_SETTEXT` on edit controls only) with `0.0 px` physical cursor delta and honest UIPI failure reporting (`DISPATCH_FAILED_OR_UIPI_BLOCKED`).
+- **Route to `/cua-driver` instead for**:
+  - Real `IUIAutomation` / `AXUIElement` / `AT-SPI` accessibility tree walking on modern apps (Chromium, Electron, VS Code, Figma, WPF, WinUI 3, UWP, Qt).
+  - Keyboard shortcuts, hotkeys, modifiers (`Ctrl+C/V/S`), clipboard, batched `run_steps` / `run_script`, window-bound CDP `browser_*`, `WGC` GPU window capture, or macOS/Linux automation.
 
 ---
 
-## 1. 4-Pillar Architecture & Hybrid Routing Decision Tree
+## 1. Companion Architecture & Routing Flow
 
 ```mermaid
-%%{init: {'theme': 'neutral'}}%%
 flowchart LR
-    subgraph Canvas [" "]
-        In["Agent Task (/xmouse or /xultra)"] --> Fast{"1. UIA Tree Inspect (< 5 ms)"}
-        Fast -->|"Control Found (#C1..#CN)"| Ghost["2A. Ghost Click / Type / Scroll (0.0 px Hijack)"]
-        Fast -->|"Custom Canvas (CAD / GIS / WebGL)"| SoM["2B. PrintWindow + Set-of-Mark Grid (1..K)"]
-        SoM -->|"Cell XY Resolved"| Ghost
-        SoM -->|"3D Orbit / Hardware Drag Needed"| Reflex["2C. Physical Takeover (< 10 ms Reflex Yield)"]
-        Ghost --> HUD["3. Click-Through Multi-Cursor HUD (Agent-1..N)"]
-        Reflex --> HUD
-    end
-    classDef default fill:#ffffff,stroke:#475569,color:#0f172a,stroke-width:1px
-    style Canvas fill:#ffffff,stroke:#cbd5e1,stroke-width:1.5px,color:#0f172a
+    In["CAD / Canvas Task (/xmouse)"] --> Kind{"Need Opaque Canvas Grid or Physical Drag?"}
+    Kind -->|"Opaque 3D Viewport Targeting"| SoM["1. PrintWindow + Exact-Partition Set-of-Mark Grid (1..K, Zero AGPL)"]
+    SoM -->|"Cell XY Resolved"| Act{"Classic Win32 Click or 3D Orbit/Pan Drag?"}
+    Kind -->|"3D Orbit / Pan / Hardware Drag"| Reflex["2. Physical Takeover (timeBeginPeriod(1) + < 10 ms Reflex Yield, L/R/Middle)"]
+    Act -->|"Classic Win32/MFC HWND"| Ghost["3. Ghost Click / Type / Scroll (0.0 px Hijack, UIPI-Honest)"]
+    Act -->|"3D Orbit / Pan Drag"| Reflex
+    Kind -->|"Modern UIA / Hotkey / Electron / macOS"| Cua["Delegate to /cua-driver"]
 ```
 
-### Core Engineering Guarantees
-1. **Pillar 1 — `Ghost Click Engine` (`Zero Physical Cursor Hijacking`)**:
-   - Dispatches background mouse clicks (`WM_LBUTTONDOWN` / `WM_LBUTTONUP`, `WM_RBUTTONDOWN` / `WM_RBUTTONUP`, `WM_LBUTTONDBLCLK`, `BM_CLICK`, `WM_MOUSEWHEEL`), text entry (`WM_SETTEXT`, `WM_CHAR`, `UIA ValuePattern`), and button invocations (`UIA InvokePattern` via `UIAutomationCore.dll` flat C API) directly to target window handles (`HWND` on Windows; `System Events` / `xdotool --window` fallbacks on macOS/Linux).
-   - Enforces `UL-01` bracketed window bounds (`status == "OUT_OF_BOUNDS"` if `(x, y)` lies outside the target client rectangle) and verifies `physical_cursor_delta_px == [0, 0]`.
-2. **Pillar 2 — `Multi-Agent Visual Cursor HUD` (`N` Parallel AI Mouses & Multi-Display Span)**:
-   - Spawns a click-through, always-on-top transparent Win32 overlay (`WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE`) with color-key transparency (`SetLayeredWindowAttributes`) that automatically spans the entire Multi-Monitor Virtual Desktop (`SM_XVIRTUALSCREEN..SM_CYVIRTUALSCREEN`) and offsets negative-coordinate secondary monitors (`(cur.x - Vx, cur.y - Vy)`).
-   - Enables Per-Monitor DPI Awareness V2 (`DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 = -4`) at startup so `GetWindowRect`, `ScreenToClient`, `GetCursorPos`, and `EnumDisplayMonitors` operate in 1:1 physical pixels across mixed-DPI displays (`100%..200%`).
-   - Renders color-coded virtual cursors, agent nametag badges (`Agent-1`, `Agent-2`, ...), and concentric click-ripple rings without intercepting mouse clicks or stealing keyboard focus.
-3. **Pillar 3 — `Hybrid Brain` (`UIA Tree < 5 ms` → `Set-of-Mark Vision Grid Fallback`)**:
-   - **Fast Path (`inspect` / `monitors`)**: Enumerates `EnumDisplayMonitors` + `EnumChildWindows` + `UIAutomationCore.dll` patterns in `< 5 ms` (`~0.22 ms` typical), returning structured JSON of interactive controls (`#C1..#CN`, `name`, `control_type`, `hwnd`, `rect`, `client_center_xy`).
-   - **Canvas Fallback (`som`)**: Captures off-screen window pixels via `PrintWindow` (`PW_RENDERFULLCONTENT`) / `BitBlt` and overlays a numbered `grid_cols × grid_rows` `Set-of-Mark` (`SoM`) coordinate grid (`1..K`) obeying `UL-03` & `UL-04` exact area partition conservation (`∑ cell_area == width × height`).
-4. **Pillar 4 — `Physical Takeover with Reflex Yield (< 10 ms)`**:
-   - When hardware cursor movement or dragging is explicitly required (e.g., 3D CAD viewport orbit), steps along a smooth cubic Hermite trajectory (`dt = 2.0 ms`) while polling hardware mouse delta (`GetCursorPos`), supporting negative-coordinate monitors (`x < 0` or `y < 0`) without false fail-safe triggers.
-   - Immediately aborts and releases held mouse buttons in `< 10 ms` (`~0.02–0.05 ms` typical) if human mouse movement exceeds `tolerance_px` or hits the exact `failsafe_xy` (`(0, 0)`) emergency corner fail-safe (`UL-02`, `UL-05`).
+### Core Guarantees & Known Boundaries
+1. **Exact-Partition `Set-of-Mark` (`SoM`)**: `compute_som_grid` partitions any live non-minimized window client area into `grid_cols × grid_rows` cells (`∑ cell_area == width × height`) and emits `<stem>_som_manifest.json` without ML downloads or AGPL models.
+2. **Real `< 10 ms` Human Reflex Yield**: `physical_move_with_reflex` and `physical_drag_with_reflex` (`left|right|middle`) activate Windows `1 ms` timer resolution (`timeBeginPeriod(1)` in `try/finally`), measure true wall-clock reaction latency from the previous step write, support negative-coordinate secondary monitors (`x < 0` or `y < 0`), and guarantee button release in `finally:`.
+3. **Honest Win32 Dispatch & Title Protection**: `_send_msg` failures (UIPI `ERROR_ACCESS_DENIED` or `500 ms` hang timeout) return `ok: false, status: "DISPATCH_FAILED_OR_UIPI_BLOCKED"`. `WM_SETTEXT` is restricted strictly to edit-like child controls (`edit`/`richedit`/`scintilla`/`combobox`) so top-level window titles are never overwritten.
+4. **Windows-Focused Scope**: Production Win32 `ctypes` behavior applies on Windows; use `/cua-driver` on macOS and Linux.
 
 ---
 
-## 2. Deterministic CLI Execution
+## 2. Deterministic CLI & MCP Execution
 
-Run [`scripts/xmouse_cli.py`](scripts/xmouse_cli.py) relative to this skill's directory (`<SKILL_DIR>`):
+Run [`scripts/xmouse_cli.py`](scripts/xmouse_cli.py) relative to this skill's directory (`<SKILL_DIR>`), or invoke the `xmouse` MCP server (`11` tools):
 
 **Windows (PowerShell)**:
 ```powershell
-# 1. List visible desktop windows (< 2 ms)
+# 1. Enumerate displays, virtual screen bounds (negative coords), and DPI v2
+python "<SKILL_DIR>/scripts/xmouse_cli.py" monitors
+
+# 2. List visible Windows HWNDs
 python "<SKILL_DIR>/scripts/xmouse_cli.py" windows --filter "Title"
 
-# 2. Inspect UIA & Win32 control tree of a target HWND (< 5 ms)
-python "<SKILL_DIR>/scripts/xmouse_cli.py" inspect --hwnd <HWND>
-
-# 3. Dispatch a background Ghost Click (0.0 px physical mouse movement)
-python "<SKILL_DIR>/scripts/xmouse_cli.py" click --hwnd <HWND> --x 90 --y 17 --button left
-
-# 4. Dispatch background text entry (WM_SETTEXT / WM_CHAR / UIA ValuePattern)
-python "<SKILL_DIR>/scripts/xmouse_cli.py" type --hwnd <EDIT_HWND> --text "input_value" --clear
-
-# 5. Capture off-screen Set-of-Mark (SoM) vision grid & UIA control badges
+# 3. Capture zero-AGPL Set-of-Mark (SoM) coordinate grid for an opaque CAD/GIS viewport
 python "<SKILL_DIR>/scripts/xmouse_cli.py" som --hwnd <HWND> --output "./som_grid.png" --cols 12 --rows 8
 
-# 6. Run bidirectional counter-anchor self-test (A_pos & A_neg)
+# 4. Resolve a 1-based SoM cell ID into exact client & screen XY
+python "<SKILL_DIR>/scripts/xmouse_cli.py" resolve-cell --manifest "./som_grid_som_manifest.json" --cell 42
+
+# 5. Move physical cursor with < 10 ms Human Reflex Yield
+python "<SKILL_DIR>/scripts/xmouse_cli.py" reflex-move --x 800 --y 500 --duration-ms 60 --tolerance-px 4
+
+# 6. Run deterministic bidirectional counter-anchor self-test (A_pos & A_neg)
 python "<SKILL_DIR>/scripts/xmouse_cli.py" self-test
 ```
 
-**macOS / Linux**:
-```bash
-python3 "<SKILL_DIR>/scripts/xmouse_cli.py" windows
-python3 "<SKILL_DIR>/scripts/xmouse_cli.py" self-test
-```
-
-### CLI Subcommands & Options
-* `monitors`: Enumerate all connected display monitors, Virtual Screen bounds (including negative `X/Y` coordinates), and Per-Monitor DPI v2 scale factors (`scale_percent`).
-* `windows [--all] [--filter "<substring>"]`: Enumerate top-level windows with `hwnd`, `title`, `class_name`, `pid`, `rect`, and `center_xy`.
-* `inspect --hwnd <int> [--query "<text>"] [--type "<ControlType>"] [--patterns]`: Return structured `#C1..#CN` control hierarchy and `client_center_xy` in `< 5 ms`.
-* `click --hwnd <int> [--x <int> --y <int>] [--button left|right|middle] [--double] [--space client|screen]`: Send a non-intrusive Ghost Click and verify `physical_cursor_delta_px == [0, 0]`.
-* `type --hwnd <int> --text "<str>" [--clear]`: Send background text entry without stealing focus.
-* `scroll --hwnd <int> [--delta <int>] [--x <int> --y <int>] [--horizontal]`: Send background wheel scroll (`WM_MOUSEWHEEL`).
-* `som --hwnd <int> --output "<path.png>" [--cols 12] [--rows 8]`: Render off-screen `Set-of-Mark` numbered coordinate grid + `<stem>_som_manifest.json`.
-* `resolve-cell --manifest "<manifest.json>" --cell <int>`: Resolve a 1-based SoM `cell_id` into exact `client_xy` and `screen_xy` coordinates.
-* `reflex-move --x <int> --y <int> [--duration-ms 60] [--tolerance-px 4]`: Move hardware cursor with `< 10 ms` human Reflex Yield guard.
-* `self-test`: Execute the deterministic `UL-01..UL-08` bidirectional counter-anchor verification suite (`A_pos ∧ A_neg`).
+### MCP Tools (`xmouse-mcp`, 11 Tools)
+- **CAD Canvas & Reflex Primary**: `xmouse_som_capture`, `xmouse_reflex_move`, `xmouse_reflex_drag` (`left|right|middle`), `xmouse_list_monitors`, `xmouse_list_windows`, `xmouse_hud_update`.
+- **Classic Win32/MFC Dialog Fallback**: `xmouse_inspect_uia` (Win32 `EnumChildWindows` only), `xmouse_ghost_click`, `xmouse_ghost_type`, `xmouse_ghost_scroll`, `xmouse_window_cmd`.
 
 ---
 
@@ -102,8 +77,7 @@ python3 "<SKILL_DIR>/scripts/xmouse_cli.py" self-test
 
 | Chained Command | Execution Protocol |
 | :--- | :--- |
-| **`/xmouse` + `/xultra`** | **Multi-Window Parallel Ghost Sharding (`N` Windows, `0` Cursor Collisions)**: Assign each `/xultra` builder shard a distinct target `HWND` and `agent_id` (`Agent-1..N`). All shards dispatch background `Ghost Click` / `Ghost Type` calls concurrently while updating their color-coded badge on the shared `MultiCursorHUD`. |
-| **`/xmouse` + `/xboost`** | **4-Axis Live GUI Verification (`UL-01..UL-08`)**: Enforces `xboost/references/deep_audit_protocol.md` runtime probes (`physical_cursor_delta_px == [0, 0]`, `latency_ms < 5.0`, `∑ cell_area == W × H`, and `reaction_latency_ms < 10.0`). |
-| **`/xmouse` + `/xlearn`** | **Desktop GUI & CAD/GIS Pattern Ratchet (`Tier 1C`)**: Distills verified UIA control selectors, custom-canvas SoM fallback patterns, and multi-monitor DPI guardrails into `COMPOUND_LEARNING_PLAYBOOK.md` (`Tier 1C`) with automatic `/xsync` `--federated` mirror closure. |
-| **`/xmouse` + `/xsync`** | **Cross-Repo Skill & Package Mirror Parity**: Verifies SHA-256 byte equality between `skills/xmouse/` and mirrored standalone package trees via `audit_workspace_docs.py --federated`. |
-| **`/xmouse` + `/rhino` / `/qgis`** | **Hybrid MCP + Native Dialog Automation**: Use `/rhino` or `/qgis` MCP tools for document/geometry operations, and use `/xmouse` (`inspect` → `click` / `type`) to dismiss or populate modal native OS file/export dialogs without moving the user's physical mouse. |
+| **`/xmouse` + `/cua-driver`** | **Hybrid Primary/Companion Split**: Run `/cua-driver` for native UIA/AX/AT-SPI control trees, hotkeys, Electron/WinUI3/WPF apps, and CDP `browser_*`; invoke `/xmouse` for zero-AGPL opaque-canvas SoM grids and `< 10 ms` Human Reflex Yield drags. |
+| **`/xmouse` + `/rhino` / `/qgis` / `/cad`** | **API First, Reflex Viewport Fallback**: Use dedicated CAD/GIS MCP tools for geometry/layer mutations; use `/xmouse` (`xmouse_som_capture` + `xmouse_reflex_drag` with `button="middle"`/`"right"`) when visual viewport orbit/pan with instant human yield is needed. |
+| **`/xmouse` + `/xboost`** | **Live Runtime & Counter-Anchor Verification (`UL-01..UL-08`)**: Verify `∑ cell_area == W × H`, `reaction_latency_ms < 10.0` with `timeBeginPeriod(1)`, `DISPATCH_FAILED_OR_UIPI_BLOCKED` on failed dispatch, and `0` top-level title overwrites. |
+| **`/xmouse` + `/xsync`** | **Cross-Repo Mirror Parity**: Keep `skills/xmouse/SKILL.md` SHA-256 byte-identical between the global skills root and the standalone `@iscvlab/xmouse` package tree (using inline code for sibling skills so standalone clones have `0` broken relative links). |

@@ -21,12 +21,6 @@ import os  # noqa: E402
 import sqlite3  # noqa: E402
 import time  # noqa: E402
 
-# XBoost UTF-8 stream guards
-if sys.stdout and hasattr(sys.stdout, "reconfigure"):
-    sys.stdout.reconfigure(encoding="utf-8")
-if sys.stderr and hasattr(sys.stderr, "reconfigure"):
-    sys.stderr.reconfigure(encoding="utf-8")
-
 ESTIMATED_STEPS_PER_COMPACTION = 170
 
 
@@ -111,6 +105,8 @@ def extract_db_step_telemetry(db_path):
         "cache_read_tokens": 0,
         "thinking_tokens": 0,
         "response_tokens": 0,
+        "latest_step_prompt_tokens": 0,
+        "peak_step_prompt_tokens": 0,
         "first_ts": 0,
         "last_ts": 0,
         "models": collections.Counter(),
@@ -153,12 +149,71 @@ def extract_db_step_telemetry(db_path):
                 stats["cache_read_tokens"] += cache_tok
                 stats["thinking_tokens"] += think_tok
                 stats["response_tokens"] += resp_tok
+                step_prompt = in_tok + cache_tok
+                if step_prompt > 0:
+                    stats["latest_step_prompt_tokens"] = step_prompt
+                    if step_prompt > stats["peak_step_prompt_tokens"]:
+                        stats["peak_step_prompt_tokens"] = step_prompt
                 if model_str:
                     stats["models"][model_str] += in_tok + out_tok
         conn.close()
     except Exception:
         return stats
     return stats
+
+
+def _decode_arg_val(val):
+    """Decode possibly JSON-encoded string values inside Antigravity 2.0 transcript tool_calls args."""
+    if isinstance(val, str):
+        stripped = val.strip()
+        if not stripped:
+            return val
+        try:
+            return json.loads(stripped)
+        except Exception:
+            return val
+    return val
+
+
+def _parse_tool_args(raw_args):
+    """Safely parse tc['args'], supporting both dict and JSON-stringified payloads."""
+    if isinstance(raw_args, str):
+        try:
+            raw_args = json.loads(raw_args)
+        except Exception:
+            return {}
+    if not isinstance(raw_args, dict):
+        return {}
+    return {k: _decode_arg_val(v) for k, v in raw_args.items()}
+
+
+def _count_orchestration_calls(tool_calls):
+    """Count direct subagents, swarm workers added (tasks/n aware), and run_workflow calls."""
+    direct_subagents = 0
+    swarm_workers = 0
+    workflows = 0
+    for tc in tool_calls or []:
+        if not isinstance(tc, dict):
+            continue
+        name = tc.get("name", "")
+        if name in ("invoke_subagent", "Task"):
+            direct_subagents += 1
+        elif name == "run_workflow":
+            workflows += 1
+        elif name == "swarm":
+            args = _parse_tool_args(tc.get("args"))
+            if args.get("action") == "add":
+                tasks = args.get("tasks")
+                n_val = args.get("n")
+                if isinstance(tasks, list) and len(tasks) > 0:
+                    swarm_workers += len(tasks)
+                elif isinstance(n_val, int) and not isinstance(n_val, bool) and n_val > 0:
+                    swarm_workers += n_val
+                elif isinstance(n_val, str) and n_val.strip().isdigit() and int(n_val.strip()) > 0:
+                    swarm_workers += int(n_val.strip())
+                else:
+                    swarm_workers += 1
+    return direct_subagents, swarm_workers, workflows
 
 
 def is_user_conversation(transcript_path):
@@ -244,12 +299,19 @@ def analyze_transcript(conv_dir_or_file):
 
     total_steps = 0
     user_inputs = 0
-    subagents_spawned = 0
+    direct_subagents = 0
+    swarm_workers_added = 0
+    workflows_run = 0
     compaction_checkpoints = []
     input_tokens = 0
     output_tokens = 0
     cache_read_tokens = 0
     thinking_tokens = 0
+    has_thinking_tokens = False
+    thinking_chars = 0
+    latest_step_prompt_tokens = 0
+    peak_step_prompt_tokens = 0
+    models = collections.Counter()
 
     with open(transcript_path, "r", encoding="utf-8", errors="replace") as f:
         for step_num, line in enumerate(f, 1):
@@ -264,9 +326,27 @@ def analyze_transcript(conv_dir_or_file):
             source = data.get("source", "")
             content = str(data.get("content", ""))
 
-            input_tokens += int(data.get("input_tokens", 0) or 0)
-            output_tokens += int(data.get("output_tokens", 0) or 0)
-            cache_read_tokens += int(data.get("cache_read_tokens", 0) or 0)
+            step_in = int(data.get("input_tokens", 0) or 0)
+            step_out = int(data.get("output_tokens", 0) or 0)
+            step_cache = int(data.get("cache_read_tokens", 0) or 0)
+            input_tokens += step_in
+            output_tokens += step_out
+            cache_read_tokens += step_cache
+
+            step_prompt = step_in + step_cache
+            if step_prompt > 0:
+                latest_step_prompt_tokens = step_prompt
+                if step_prompt > peak_step_prompt_tokens:
+                    peak_step_prompt_tokens = step_prompt
+
+            raw_think_tok = data.get("thinking_tokens")
+            if isinstance(raw_think_tok, int) and not isinstance(raw_think_tok, bool):
+                thinking_tokens += raw_think_tok
+                has_thinking_tokens = True
+
+            raw_thinking = data.get("thinking")
+            if isinstance(raw_thinking, str) and raw_thinking:
+                thinking_chars += len(raw_thinking)
 
             if msg_type == "USER_INPUT" and source == "USER_EXPLICIT":
                 user_inputs += 1
@@ -282,9 +362,15 @@ def analyze_transcript(conv_dir_or_file):
                 compaction_checkpoints.append(step_num)
 
             if msg_type == "PLANNER_RESPONSE":
-                for tc in data.get("tool_calls", []) or []:
-                    if isinstance(tc, dict) and tc.get("name") in ("invoke_subagent", "Task"):
-                        subagents_spawned += 1
+                model_str = str(data.get("model") or "").strip()
+                if model_str:
+                    models[model_str] += step_in + step_out
+                d_sub, s_wrk, wf = _count_orchestration_calls(data.get("tool_calls"))
+                direct_subagents += d_sub
+                swarm_workers_added += s_wrk
+                workflows_run += wf
+
+    subagents_spawned = direct_subagents + swarm_workers_added
 
     # Fallback to companion SQLite conversations/<id>.db if transcript omits token fields (Antigravity IDE)
     conv_id = os.path.basename(conv_dir)
@@ -296,7 +382,16 @@ def analyze_transcript(conv_dir_or_file):
             input_tokens = db_stats["input_tokens"]
             output_tokens = db_stats["output_tokens"]
             cache_read_tokens = db_stats["cache_read_tokens"]
-            thinking_tokens = db_stats["thinking_tokens"]
+            if db_stats["thinking_tokens"] > 0:
+                thinking_tokens = db_stats["thinking_tokens"]
+                has_thinking_tokens = True
+            if db_stats["peak_step_prompt_tokens"] > peak_step_prompt_tokens:
+                peak_step_prompt_tokens = db_stats["peak_step_prompt_tokens"]
+                latest_step_prompt_tokens = db_stats["latest_step_prompt_tokens"]
+        if not models and db_stats["models"]:
+            models.update(db_stats["models"])
+
+    primary_model = models.most_common(1)[0][0] if models else None
 
     total_prompt = input_tokens + cache_read_tokens
     cache_hit_pct = (
@@ -364,19 +459,26 @@ def analyze_transcript(conv_dir_or_file):
         recommendation = "Safe to continue in the current conversation."
         action = "CONTINUE"
 
-    return {
+    out = {
         "conv_id": conv_id,
+        "model": primary_model,
+        "models": dict(models.most_common(10)),
         "compaction_round": compaction_round,
         "checkpoint_steps": compaction_checkpoints,
         "total_steps": total_steps,
         "user_inputs": user_inputs,
+        "direct_subagents": direct_subagents,
+        "swarm_workers_added": swarm_workers_added,
+        "workflows_run": workflows_run,
         "subagents_spawned": subagents_spawned,
         "steps_since_compaction": steps_since_compaction,
         "window_fill_pct": window_fill_pct,
+        "latest_step_prompt_tokens": latest_step_prompt_tokens,
+        "peak_step_prompt_tokens": peak_step_prompt_tokens,
         "input_tokens": input_tokens,
         "cache_read_tokens": cache_read_tokens,
         "output_tokens": output_tokens,
-        "thinking_tokens": thinking_tokens,
+        "thinking_chars": thinking_chars,
         "cache_hit_pct": cache_hit_pct,
         "health": health,
         "level_icon": level_icon,
@@ -384,17 +486,25 @@ def analyze_transcript(conv_dir_or_file):
         "recommendation": recommendation,
         "action": action,
     }
+    if has_thinking_tokens:
+        out["thinking_tokens"] = thinking_tokens
+    return out
 
 
 def _scan_transcript_tokens(transcript_path, cutoff_ts=0):
-    """Scan a transcript.jsonl file for token counts and timestamps."""
+    """Scan a transcript.jsonl file for token counts, models, orchestration spawns, and timestamps."""
     stats = {
         "steps": 0,
         "input_tokens": 0,
         "output_tokens": 0,
         "cache_read_tokens": 0,
         "thinking_tokens": 0,
+        "thinking_chars": 0,
+        "direct_subagents": 0,
+        "swarm_workers_added": 0,
+        "workflows_run": 0,
         "subagents": 0,
+        "models": collections.Counter(),
         "last_ts": 0,
     }
     try:
@@ -410,13 +520,26 @@ def _scan_transcript_tokens(transcript_path, cutoff_ts=0):
                 except Exception as exc:
                     _ = exc
                     continue
-                stats["input_tokens"] += int(obj.get("input_tokens", 0) or 0)
-                stats["output_tokens"] += int(obj.get("output_tokens", 0) or 0)
+                step_in = int(obj.get("input_tokens", 0) or 0)
+                step_out = int(obj.get("output_tokens", 0) or 0)
+                stats["input_tokens"] += step_in
+                stats["output_tokens"] += step_out
                 stats["cache_read_tokens"] += int(obj.get("cache_read_tokens", 0) or 0)
+                raw_think_tok = obj.get("thinking_tokens")
+                if isinstance(raw_think_tok, int) and not isinstance(raw_think_tok, bool):
+                    stats["thinking_tokens"] += raw_think_tok
+                raw_thinking = obj.get("thinking")
+                if isinstance(raw_thinking, str) and raw_thinking:
+                    stats["thinking_chars"] += len(raw_thinking)
                 if obj.get("type") == "PLANNER_RESPONSE":
-                    for tc in obj.get("tool_calls", []) or []:
-                        if isinstance(tc, dict) and tc.get("name") in ("invoke_subagent", "Task"):
-                            stats["subagents"] += 1
+                    model_str = str(obj.get("model") or "").strip()
+                    if model_str:
+                        stats["models"][model_str] += step_in + step_out
+                    d_sub, s_wrk, wf = _count_orchestration_calls(obj.get("tool_calls"))
+                    stats["direct_subagents"] += d_sub
+                    stats["swarm_workers_added"] += s_wrk
+                    stats["workflows_run"] += wf
+                    stats["subagents"] += d_sub + s_wrk
     except Exception:
         return stats
     return stats
@@ -460,11 +583,14 @@ def aggregate_cross_platform_telemetry(days=None, all_time=False):
                     "cache": db_st["cache_read_tokens"],
                     "out": db_st["output_tokens"],
                     "think": db_st["thinking_tokens"],
+                    "think_chars": 0,
                     "subagents": 0,
+                    "swarm_workers": 0,
+                    "workflows": 0,
+                    "models": collections.Counter(db_st["models"]),
+                    "is_user": True,
                     "ts": ts_ref,
                 }
-                for m_id, tok_sum in db_st["models"].items():
-                    global_models[m_id] += tok_sum
 
         # 2. Scan brain/*/.system_generated/logs/transcript.jsonl (primary store for Antigravity 2.0 + subagents)
         brain_dir = os.path.join(root, "brain")
@@ -480,33 +606,56 @@ def aggregate_cross_platform_telemetry(days=None, all_time=False):
                 tr_st = _scan_transcript_tokens(tp, cutoff_ts=cutoff_ts)
                 if tr_st["steps"] == 0:
                     continue
+                user_conv = is_user_conversation(tp)
                 if cid in conv_map:
+                    conv_map[cid]["is_user"] = user_conv
                     conv_map[cid]["subagents"] = max(conv_map[cid]["subagents"], tr_st["subagents"])
+                    conv_map[cid]["swarm_workers"] = max(
+                        conv_map[cid]["swarm_workers"], tr_st["swarm_workers_added"]
+                    )
+                    conv_map[cid]["workflows"] = max(conv_map[cid]["workflows"], tr_st["workflows_run"])
+                    conv_map[cid]["think_chars"] = max(conv_map[cid]["think_chars"], tr_st["thinking_chars"])
                     if tr_st["input_tokens"] > conv_map[cid]["in"]:
                         conv_map[cid]["in"] = tr_st["input_tokens"]
                         conv_map[cid]["cache"] = tr_st["cache_read_tokens"]
                         conv_map[cid]["out"] = tr_st["output_tokens"]
                         conv_map[cid]["steps"] = max(conv_map[cid]["steps"], tr_st["steps"])
+                        if tr_st["models"]:
+                            conv_map[cid]["models"] = collections.Counter(tr_st["models"])
+                    elif not conv_map[cid]["models"] and tr_st["models"]:
+                        conv_map[cid]["models"] = collections.Counter(tr_st["models"])
                 else:
                     conv_map[cid] = {
                         "steps": tr_st["steps"],
                         "in": tr_st["input_tokens"],
                         "cache": tr_st["cache_read_tokens"],
                         "out": tr_st["output_tokens"],
-                        "think": 0,
+                        "think": tr_st["thinking_tokens"],
+                        "think_chars": tr_st["thinking_chars"],
                         "subagents": tr_st["subagents"],
+                        "swarm_workers": tr_st["swarm_workers_added"],
+                        "workflows": tr_st["workflows_run"],
+                        "models": collections.Counter(tr_st["models"]),
+                        "is_user": user_conv,
                         "ts": tr_st["last_ts"],
                     }
 
         p_convs = len(conv_map)
+        p_user_convs = sum(1 for v in conv_map.values() if v.get("is_user", True))
+        p_worker_convs = p_convs - p_user_convs
         p_steps = sum(v["steps"] for v in conv_map.values())
         p_in = sum(v["in"] for v in conv_map.values())
         p_cache = sum(v["cache"] for v in conv_map.values())
         p_out = sum(v["out"] for v in conv_map.values())
         p_think = sum(v["think"] for v in conv_map.values())
+        p_think_chars = sum(v["think_chars"] for v in conv_map.values())
         p_sub = sum(v["subagents"] for v in conv_map.values())
+        p_swarm = sum(v["swarm_workers"] for v in conv_map.values())
+        p_wf = sum(v["workflows"] for v in conv_map.values())
 
         for v in conv_map.values():
+            for m_id, tok_sum in v["models"].items():
+                global_models[m_id] += tok_sum
             if v["ts"] > 0:
                 ym = datetime.datetime.fromtimestamp(v["ts"]).strftime("%Y-%m")
                 monthly_buckets[ym]["convs"] += 1
@@ -518,12 +667,17 @@ def aggregate_cross_platform_telemetry(days=None, all_time=False):
         platforms_out.append({
             "platform": label,
             "conversations": p_convs,
+            "user_conversations": p_user_convs,
+            "worker_conversations": p_worker_convs,
             "steps": p_steps,
             "input_tokens": p_in,
             "cache_read_tokens": p_cache,
             "output_tokens": p_out,
             "thinking_tokens": p_think,
+            "thinking_chars": p_think_chars,
             "subagents_spawned": p_sub,
+            "swarm_workers_added": p_swarm,
+            "workflows_run": p_wf,
         })
 
     return {
@@ -547,27 +701,44 @@ def _fmt_tok(val):
 def print_telemetry_report(report):
     """Render Markdown tables for cross-platform token telemetry."""
     print(f"\n### Cross-Platform Token Telemetry ({report['window']})\n")
-    print("| Platform | Convs | Steps | Input Tokens | Cache Read | Output Tokens | Subagents |")
+    print(
+        "| Platform | Convs (User/Worker) | Steps | Input Tokens | Cache Read | "
+        "Output Tokens | Workers / Workflows |"
+    )
     print("|:---|---:|---:|---:|---:|---:|---:|")
-    tot_c = tot_s = tot_in = tot_ca = tot_out = tot_sub = 0
+    tot_u = tot_w = tot_s = tot_in = tot_ca = tot_out = tot_sub = tot_wf = 0
     for p in report["platforms"]:
-        tot_c += p["conversations"]
+        u_c = p.get("user_conversations", p["conversations"])
+        w_c = p.get("worker_conversations", 0)
+        wf_c = p.get("workflows_run", 0)
+        tot_u += u_c
+        tot_w += w_c
         tot_s += p["steps"]
         tot_in += p["input_tokens"]
         tot_ca += p["cache_read_tokens"]
         tot_out += p["output_tokens"]
         tot_sub += p["subagents_spawned"]
+        tot_wf += wf_c
         print(
-            f"| **{p['platform']}** | {p['conversations']:,} | {p['steps']:,} | "
+            f"| **{p['platform']}** | {u_c:,} / {w_c:,} | {p['steps']:,} | "
             f"`{_fmt_tok(p['input_tokens'])}` | `{_fmt_tok(p['cache_read_tokens'])}` | "
-            f"`{_fmt_tok(p['output_tokens'])}` | {p['subagents_spawned']:,} |"
+            f"`{_fmt_tok(p['output_tokens'])}` | {p['subagents_spawned']:,} / {wf_c:,} |"
         )
     tot_prompt = tot_in + tot_ca
     hit_pct = round((tot_ca / float(tot_prompt)) * 100, 1) if tot_prompt > 0 else 0.0
     print(
-        f"| **TOTAL** | **{tot_c:,}** | **{tot_s:,}** | **`{_fmt_tok(tot_in)}`** | "
-        f"**`{_fmt_tok(tot_ca)}` ({hit_pct}%)** | **`{_fmt_tok(tot_out)}`** | **{tot_sub:,}** |\n"
+        f"| **TOTAL** | **{tot_u:,} / {tot_w:,}** | **{tot_s:,}** | **`{_fmt_tok(tot_in)}`** | "
+        f"**`{_fmt_tok(tot_ca)}` ({hit_pct}%)** | **`{_fmt_tok(tot_out)}`** | "
+        f"**{tot_sub:,} / {tot_wf:,}** |\n"
     )
+
+    if report.get("models"):
+        print("#### Top Models\n")
+        print("| Model | Tokens (In + Out) |")
+        print("|:---|---:|")
+        for m_name, m_tok in report["models"].items():
+            print(f"| `{m_name}` | `{_fmt_tok(m_tok)}` |")
+        print()
 
     if report["monthly"]:
         print("#### Monthly Breakdown\n")
@@ -582,6 +753,11 @@ def print_telemetry_report(report):
 
 
 def main():
+    if sys.stdout and hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")
+    if sys.stderr and hasattr(sys.stderr, "reconfigure"):
+        sys.stderr.reconfigure(encoding="utf-8")
+
     parser = argparse.ArgumentParser(
         description="Analyze agent context compaction & cross-session token telemetry"
     )
@@ -641,16 +817,31 @@ def main():
         f"`{_fmt_tok(metrics['cache_read_tokens'])}` cache ({metrics['cache_hit_pct']}%) • "
         f"`{_fmt_tok(metrics['output_tokens'])}` out"
     )
+    step_fill_str = (
+        f"`{_fmt_tok(metrics['latest_step_prompt_tokens'])}` latest • "
+        f"`{_fmt_tok(metrics['peak_step_prompt_tokens'])}` peak"
+    )
+    sub_str = (
+        f"{metrics['user_inputs']} prompts • {metrics['subagents_spawned']} workers "
+        f"({metrics['direct_subagents']} subagents, {metrics['swarm_workers_added']} swarm) • "
+        f"{metrics['workflows_run']} workflows"
+    )
 
     print("\n### Context & Compaction Scorecard\n")
     print("| Metric | Value | Status |")
     print("|:---|:---|:---:|")
     print(f"| **Compaction Round** | {round_str} | {status_str} |")
     print(f"| **Steps Since Last Compaction** | {window_str} | — |")
+    print(f"| **Step Prompt Fill (Latest / Peak)** | {step_fill_str} | — |")
     print(f"| **Total Session Steps** | {metrics['total_steps']} steps | — |")
-    sub_str = f"{metrics['user_inputs']} prompts • {metrics['subagents_spawned']} subagents"
-    print(f"| **User Prompts / Subagents** | {sub_str} | — |")
+    print(f"| **User Prompts / Workers** | {sub_str} | — |")
     print(f"| **Session Tokens (In / Cache / Out)** | {tok_str} | — |")
+    if metrics.get("model"):
+        print(f"| **Active Model** | `{metrics['model']}` | — |")
+    if "thinking_tokens" in metrics:
+        print(f"| **Thinking Telemetry** | `{_fmt_tok(metrics['thinking_tokens'])}` tokens | — |")
+    elif metrics.get("thinking_chars", 0) > 0:
+        print(f"| **Thinking Telemetry** | `{_fmt_tok(metrics['thinking_chars'])}` chars (JSONL text) | — |")
     print(f"| **Conversation ID** | `{metrics['conv_id'][:8]}...` | — |\n")
     print(f"**Diagnostic Assessment**: {metrics['risk_desc']}\n")
     print(f"**Recommendation**: {metrics['recommendation']}\n")

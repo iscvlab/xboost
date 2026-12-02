@@ -50,6 +50,8 @@ from collections import Counter
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple, Union
 
+sys.dont_write_bytecode = True
+
 __version__ = "2.4.0"
 
 
@@ -65,9 +67,6 @@ def _ensure_utf8_stream(stream: Any) -> None:
     except (OSError, ValueError, TypeError):
         pass
 
-
-_ensure_utf8_stream(sys.stdout)
-_ensure_utf8_stream(sys.stderr)
 
 os.environ.setdefault("HF_HUB_DISABLE_PROGRESS_BARS", "1")
 os.environ.setdefault("TRANSFORMERS_VERBOSITY", "error")
@@ -678,7 +677,12 @@ def _normalize_model_key(name: str) -> str:
 
 def _has_valid_laya_checkpoint(snap_dir: str, subfolder: Optional[str]) -> bool:
     base = Path(snap_dir) / subfolder if subfolder else Path(snap_dir)
-    return (base / "rl_agent_config.json").is_file() and (base / "model.safetensors").is_file()
+    return (
+        (base / "rl_agent_config.json").is_file()
+        and (base / "model.safetensors").is_file()
+        and (base / "encoder" / "config.json").is_file()
+        and (base / "tokenizer" / "tokenizer.json").is_file()
+    )
 
 
 def _resolve_local_laya_snapshot(subfolder: Optional[str]) -> Optional[str]:
@@ -7765,7 +7769,8 @@ def build_arg_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
-    sys.dont_write_bytecode = True
+    _ensure_utf8_stream(sys.stdout)
+    _ensure_utf8_stream(sys.stderr)
     parser = build_arg_parser()
     args = parser.parse_args(argv)
 

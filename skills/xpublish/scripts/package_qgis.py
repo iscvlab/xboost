@@ -22,10 +22,6 @@ from pathlib import Path
 
 sys.dont_write_bytecode = True
 
-# Enforce UTF-8 standard output
-if sys.stdout and hasattr(sys.stdout, "reconfigure"):
-    sys.stdout.reconfigure(encoding="utf-8")
-
 # Dynamically import check_qt6 if available
 try:
     from .check_qt6 import audit_directory_for_qt6
@@ -540,6 +536,8 @@ def package_plugin(
 
 
 def main():
+    if sys.stdout and hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")
     parser = argparse.ArgumentParser(
         description="Deterministic QGIS Plugin Packaging & Release (/xpublish --platform qgis)"
     )

@@ -19,8 +19,8 @@ from urllib.error import HTTPError, URLError
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
 sys.dont_write_bytecode = True
-if sys.stdout and hasattr(sys.stdout, "reconfigure"):
-    sys.stdout.reconfigure(encoding="utf-8")
+
+_UNSET = object()
 
 PLACEHOLDER_PATTERNS = [
     (
@@ -79,9 +79,12 @@ def check_url_http(url: str, timeout: float = 8.0):
         except HTTPError as e:
             if method == "HEAD":
                 continue
-            if e.code in (401, 403, 406, 429, 503):
+            if e.code in (401, 403, 406, 429):
                 # Bot-protected / rate-limited server, but route exists (not 404)
                 return True, e.code, f"Protected/Rate-Limited ({e.code})"
+            if e.code == 503:
+                # Temporarily unavailable — surface as Advisory Warning rather than silent OK
+                return "warn", e.code, f"Service Unavailable ({e.code})"
             return False, e.code, f"HTTP {e.code}"
         except URLError as e:
             if method == "HEAD":
@@ -97,7 +100,18 @@ def check_url_http(url: str, timeout: float = 8.0):
     return False, 0, "Unreachable"
 
 
-def audit_json_dataset(path: Path, args, blocking: list, warnings: list):
+def parse_year_range(raw_range: str):
+    """Parse 'MIN:MAX' year range into (year_min, year_max) or raise ValueError."""
+    if ":" not in raw_range:
+        raise ValueError("missing ':' separator")
+    parts = raw_range.split(":", 1)
+    year_min, year_max = int(parts[0].strip()), int(parts[1].strip())
+    if year_min > year_max:
+        raise ValueError("min > max")
+    return year_min, year_max
+
+
+def audit_json_dataset(path: Path, args, blocking: list, warnings: list, year_bounds=_UNSET):
     """Audit structured JSON research dataset for quota parity, required keys, and year bounds."""
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
@@ -136,20 +150,10 @@ def audit_json_dataset(path: Path, args, blocking: list, warnings: list):
 
     req_fields = [f.strip() for f in args.required_fields.split(",") if f.strip()] if args.required_fields else []
     year_min, year_max = None, None
-    if args.year_range:
-        if ":" not in args.year_range:
-            err_msg = (
-                f"[CLI Flag Error] Invalid --year-range '{args.year_range}': "
-                "expected 'MIN:MAX' format (e.g. '2020:2026')."
-            )
-            if err_msg not in blocking:
-                blocking.append(err_msg)
-        else:
-            parts = args.year_range.split(":", 1)
+    if year_bounds is _UNSET:
+        if getattr(args, "year_range", ""):
             try:
-                year_min, year_max = int(parts[0].strip()), int(parts[1].strip())
-                if year_min > year_max:
-                    raise ValueError("min > max")
+                year_min, year_max = parse_year_range(args.year_range)
             except ValueError:
                 err_msg = (
                     f"[CLI Flag Error] Invalid --year-range '{args.year_range}': "
@@ -157,7 +161,8 @@ def audit_json_dataset(path: Path, args, blocking: list, warnings: list):
                 )
                 if err_msg not in blocking:
                     blocking.append(err_msg)
-                year_min, year_max = None, None
+    elif year_bounds is not None:
+        year_min, year_max = year_bounds
 
     for idx, rec in enumerate(records):
         if not isinstance(rec, dict):
@@ -181,13 +186,16 @@ def audit_json_dataset(path: Path, args, blocking: list, warnings: list):
 
 
 def main():
+    if sys.stdout and hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")
+
     parser = argparse.ArgumentParser(description="XDeep-Research Evidence & Schema Verifier (/xdeep-research)")
     parser.add_argument("target", help="Path to Markdown (.md) or JSON (.json) research deliverable")
     parser.add_argument("--check-http", action="store_true", help="Probe extracted URLs for HTTP 200 reachability")
     parser.add_argument("--allow-root-urls", action="store_true", help="Allow bare root-domain homepage URLs")
     parser.add_argument("--expected-count", type=int, default=None, help="Expected number of records in JSON array")
     parser.add_argument("--required-fields", type=str, default="", help="Comma-separated required JSON keys per record")
-    parser.add_argument("--year-field", type=str, default="year_built", help="JSON key for year range validation")
+    parser.add_argument("--year-field", type=str, default="year", help="JSON key for year range validation")
     parser.add_argument(
         "--year-range", type=str, default="", help="Allowed year range formatted as MIN:MAX (e.g. 2020:2026)"
     )
@@ -202,16 +210,11 @@ def main():
     blocking = []
     warnings = []
 
+    year_bounds = None
     if args.year_range:
-        parts = args.year_range.split(":", 1) if ":" in args.year_range else []
-        valid_yr = False
-        if len(parts) == 2:
-            try:
-                y0, y1 = int(parts[0].strip()), int(parts[1].strip())
-                valid_yr = y0 <= y1
-            except ValueError:
-                valid_yr = False
-        if not valid_yr:
+        try:
+            year_bounds = parse_year_range(args.year_range)
+        except ValueError:
             blocking.append(
                 f"[CLI Flag Error] Invalid --year-range '{args.year_range}': "
                 "expected 'MIN:MAX' format (e.g. '2020:2026')."
@@ -244,7 +247,7 @@ def main():
 
     # 3. JSON Dataset Schema & Quota Audit
     if target_path.suffix.lower() == ".json":
-        audit_json_dataset(target_path, args, blocking, warnings)
+        audit_json_dataset(target_path, args, blocking, warnings, year_bounds=year_bounds)
 
     # 4. Optional Live HTTP Probe
     if args.check_http and urls:
@@ -252,8 +255,10 @@ def main():
             future_map = {pool.submit(check_url_http, u): u for u in urls}
             for fut in as_completed(future_map):
                 u = future_map[fut]
-                ok, code, msg = fut.result()
-                if not ok:
+                status, code, msg = fut.result()
+                if status == "warn":
+                    warnings.append(f"[{target_path.name}] Temporarily unavailable URL ({msg}): `{u}`")
+                elif not status:
                     blocking.append(f"[{target_path.name}] Broken or unreachable URL ({msg}): `{u}`")
 
     print("=" * 70)

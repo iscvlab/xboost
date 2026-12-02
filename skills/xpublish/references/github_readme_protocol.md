@@ -8,17 +8,13 @@
 
 ## 1. Document Hierarchy & Archetype-Adaptive Top-of-Repo Design
 
-Every public repository `README.md` follows a clean 6-layer visual hierarchy, adapting its `TL;DR` and comparison metrics to the repository's actual domain (**never force ML/VRAM metrics onto a plugin, MCP bridge, or skill repo**):
+Every public `README.md` follows a 6-layer hierarchy, adapting its `TL;DR` and metrics to the repo's domain (**never force ML/VRAM metrics onto a plugin, MCP bridge, or skill repo**):
 
-1. **Header & Badges Block**:
-   - Concise `# Title — 1-Line Value Proposition`
-   - Actionable status badges (`Version`, `License`, `Platform / Host Compatibility`, `Test / Audit Status`)
-   - 1-paragraph bold summary stating what the project does, who it is for, and its primary improvement over manual or baseline workflows.
+1. **Header & Badges**: Concise `# Title — 1-Line Value Proposition`, status badges (`Version`, `License`, `Platform / Host Compatibility`, `Test / Audit Status`), and a 1-paragraph bold summary (what it does, audience, primary gain over baseline).
 2. **`## ⚡ TL;DR — Capabilities & Performance at a Glance`**:
-   - **`3–5` Executive Highlights**: Concise bullet points summarizing the core capability and empirical impact.
-   - **One-Prompt Universal Agent Install (Mandatory for Archetypes A & B — Agent Skills & MCP Bridges)**:
-     Include a copy-pasteable `text` prompt block right in the `TL;DR` (and in `Universal Installation`) so any user on **any AI agent (cloud, IDE, CLI, or local LLM)** can simply paste 1 prompt into their agent to auto-detect their OS/skill directory, install, and verify the suite without manual path hunting, framed with universal **`Any AI Agent (Cloud • IDE • CLI • Local LLM)`** compatibility rather than locking to a fixed vendor list.
-   - **Archetype-Adaptive Focus & Routing Guide** *(include a configuration/mode routing guide only if the project offers multiple modes, tools, or profiles)*:
+   - **`3–5` Executive Highlights**: Core capabilities and empirical impact.
+   - **One-Prompt Universal Agent Install (Mandatory for Archetypes A & B)**: Copy-pasteable `text` prompt block in `TL;DR` (and `Universal Installation`) so **Any AI Agent (Cloud • IDE • CLI • Local LLM)** auto-detects OS/skill root, installs, and verifies without vendor lock-in.
+   - **Archetype-Adaptive Focus & Routing Guide** *(include a mode/profile guide only if multiple modes exist)*:
 
 | Repository Archetype | What to Highlight in `TL;DR` Bullets | What to Compare in the Horizontal Bar Table |
 | :--- | :--- | :--- |
@@ -27,34 +23,25 @@ Every public repository `README.md` follows a clean 6-layer visual hierarchy, ad
 | **C. Desktop GIS / CAD Plugins**<br>*(e.g., QGIS / Rhino / GH plugins)* | Core geometric/spatial transformation, cross-version compatibility (`QGIS 3/4`, `Qt5/Qt6`, `Rhino 7/8`), and 1-click workflow. | `Processing Speed vs. Manual CAD/GIS`, `Feature / Layer Preservation (%)`, `Zero-Dependency Portability` |
 | **D. CLI Tools, Solvers & AI Engines**<br>*(e.g., data pipelines, solvers, OCR)* | Speedup vs. baseline, accuracy/fidelity delta, and *when multiple modes/models exist*, which flag to pick for speed vs. accuracy vs. memory. | `End-to-End Speedup (×)`, `Benchmark Accuracy (%)`, `Memory / Resource Footprint` |
 
-3. **`## 1. Architecture & Usage Workflow`**:
-   - Maximum **`1–2` White-Mode Mermaid `flowchart` diagrams** (`< 30 KB` SVG each) with minimal text:
-     - **Diagram A (System Architecture & Ecosystem)**: How the tool connects inputs, core modules, and host platforms/plugins (marking active modules as `(LIVE)` and planned extensions with a small `(coming soon)` subtitle).
-     - **Diagram B (Usage Workflow)**: `1. Trigger / Entry Point` → `2. Core Processing / Selection` → `3. Output / Canvas State`.
-   - When the repository or release includes static/publication figures (`docs/figures/*.svg|png`, paper plates, or benchmark charts), follow `§3.D` rather than mixing flowcharts with SaaS metric cards.
-4. **`## 2. Quick Start & Installation`**:
-   - Copy-pasteable installation and minimal working usage examples (CLI command, slash command, MCP config JSON, or plugin UI steps).
-5. **`## 3. Benchmarks, Verification & Deep Reference`**:
-   - Clean GFM summary tables on the surface, paired with collapsible `<details>` blocks for deep specifications (e.g., full MCP tool schemas, plugin parameter matrices, or **LaTeX `booktabs`** tables for academic/research repos) so the main page never bloats with text.
-6. **`## 4. Citation, License & Contributing`**:
-   - Citation block (if applicable) and license link.
+3. **`## 1. Architecture & Usage Workflow`**: Max **`1–2` White-Mode Mermaid `flowchart` diagrams** (`< 30 KB` SVG each): **Diagram A** (System Architecture marking `(LIVE)` vs. `(coming soon)`) and **Diagram B** (`1. Trigger` → `2. Processing` → `3. Output`). For static/publication figures (`docs/figures/*.svg|png`), follow `§3.D`.
+4. **`## 2. Quick Start & Installation`**: Copy-pasteable install and minimal working example (CLI, slash command, MCP JSON, or plugin UI).
+5. **`## 3. Benchmarks, Verification & Deep Reference`**: Concise surface GFM tables + collapsible `<details>` for deep specs (JSON-RPC schemas, parameter matrices, or **LaTeX `booktabs`** tables).
+6. **`## 4. Citation, License & Contributing`**: Citation block (if applicable) and license link.
 
 ---
 
 ## 2. Instant-Render Native Markdown Horizontal Bar Charts (`0 ms` Load)
 
 ### 2.1 Structural Failure Modes of Mermaid `xychart-beta` (Banned on GitHub)
-Mermaid's experimental `xychart-beta` is prohibited across all repository and PR Markdown files due to three deterministic rendering defects:
-1. **Coordinate Transpose Defect**: Combining `horizontal` with `bar [...]` and `line [...]` plots `bar` series in `(y, x)` coordinates while evaluating `line` series in `(x, y)` coordinates, projecting lines vertically off the canvas.
-2. **Unstripped Quote Literals & Missing Legend DOM**: Axis labels render with literal `"..."` characters and emit `0` legend nodes (`Bar 1`, `Line 1`).
-3. **Sandboxed Iframe Payload Penalty (`~2 MB` JS / Block)**: Each Mermaid block spawns an isolated `viewscreen.githubusercontent.com` iframe. Placing `> 2` blocks on a single page triggers multi-second hydration stalls and `Unable to render rich display` timeouts.
+Prohibited in all repo and PR Markdown due to 3 deterministic defects:
+1. **Coordinate Transpose**: Combining `horizontal` with `bar [...]` + `line [...]` plots `bar` in `(y, x)` and `line` in `(x, y)`, throwing lines off-canvas.
+2. **Quote Literals & Missing Legend DOM**: Axis labels render literal `"..."` with `0` legend nodes (`Bar 1`, `Line 1`).
+3. **Sandboxed Iframe Penalty (`~2 MB` JS/block)**: `> 2` Mermaid blocks per page trigger `viewscreen.githubusercontent.com` hydration stalls and `Unable to render rich display` timeouts.
 
 ### 2.2 Canonical `20-Block` Unicode Bar Formulation (`█` + `░`)
-All inline scalar comparisons use a **20-character Native Markdown Horizontal Bar Table** (`0 ms` DOM paint, `0` iframe overhead):
-- **Glyph Set**: Filled block `█` (`U+2588`) and light shade track `░` (`U+2591`), satisfying `N_filled + N_empty == 20`.
-- **Normalization Rule**:
-  - **Higher-is-Better Objectives** (Throughput, Speedup, Recall, Accuracy, Compression): `N_filled = round(20 · x / x_max)`.
-  - **Lower-is-Better Objectives** (Latency, Memory, Error, Overhead): Either plot the **Reduction Ratio** (`-97.5% Overhead`) or plot `N_filled = max(1, round(20 · x / x_baseline))` with an explicit `(Lower = Better)` column annotation.
+Use a **20-character Native Markdown Horizontal Bar Table** (`0 ms` paint, `0` iframe overhead):
+- **Glyphs**: Filled `█` (`U+2588`) + light track `░` (`U+2591`), `N_filled + N_empty == 20`.
+- **Normalization**: Higher-is-Better → `N_filled = round(20 · x / x_max)`. Lower-is-Better → plot Reduction Ratio (`-97.5%`) or `N_filled = max(1, round(20 · x / x_baseline))` annotated `(Lower = Better)`.
 
 #### Universal Reusable Template
 ```markdown
@@ -175,6 +162,8 @@ flowchart LR
 | **`FIG-03` — 4-Spine Boxed Plots & Unchecked Label Collisions** | Default 4-sided plot frames, internal legend boxes overlapping trajectories, or uninspected raster exports | Top/right spines add non-data ink (Tufte); dense error bars or pareto frontiers collide with text annotations at target column width | Set `spines['top'].set_visible(False)` and `spines['right'].set_visible(False)`, place direct series/endpoint labels outside dense clusters, and visually inspect the rasterized output at `100%` scale to verify `0` text overlaps. |
 | **`FIG-04` — Raw Fenced ` ```mermaid ` in GitHub Release Notes** | Pasting raw ` ```mermaid ` blocks into a GitHub Release description (`releases/tag/v*`) | GitHub Release views, email notification digests, and Atom/RSS feeds frequently fail to hydrate the `viewscreen` Mermaid JS runtime, exposing raw source text | Author figures vector-first (`SVG`/`PDF` via `Matplotlib` or `/diagram-design` `§4`, with optional `/illustrator` finish), export `300 DPI` / `2×` PNG rasters when required, and embed pre-rendered raw `PNG`/`SVG` URLs in Release Notes. |
 
+- **Vector-First Tool Routing**: Use `iscv-chart-studio` (`iscv_plot_inline` / `iscv_open_studio`) alongside `/diagram-design` and `/illustrator` for publication-grade offline statistical SVG/PNG figures.
+
 ---
 
 ## 4. Viewport-Safe Table Column Geometry (`README.md` vs. Pull Request Box)
@@ -279,60 +268,56 @@ def launch_prefilled_github_pr(upstream_repo: str, org_fork: str, branch: str, t
 
 ### D. Upstream PR Etiquette, Owner PR Template Precedence, Closing-Keyword Parity & Review-Bot Convergence (`--platform pr`)
 
-When contributing to external upstream repositories, enforce these five rules before and after opening a PR:
+Enforce these 6 rules before and after opening an upstream PR:
 
 1. **Issue-Claim Etiquette, Live `HEAD` / Feature-Branch Repro & Maintainer Reply Package**:
-   - Before opening an upstream PR or posting a public comment, inspect `.github/pull_request_template.md` (and `.github/PULL_REQUEST_TEMPLATE/*.md`, `pull_request_template.md`, `docs/pull_request_template.md`), `CONTRIBUTING.md`, `.github/workflows/*`, `.releaserc*`, `AI_POLICY.md`, issue assignees, and linked open PRs via GitHub API/CLI (`Law 1`).
-   - **Live `HEAD`, Active Feature-Branch & External Test-Data Pre-Gate**: Before writing code for an older open issue, verify on a fresh clone of the repository's actual default/integration branch (`gh api repos/<owner>/<repo> --jq .default_branch` or `CONTRIBUTING.md` target branch such as `develop` vs. `main`) **and** any active `feature/*` branch referenced in the issue thread (`git log --all -S "<symbol>"`) that the issue has **not** already been resolved. When a test references data files absent from the git tree, inspect `Makefile`, `conftest.py`, and `.github/workflows/*` for external test-data archives pinned by commit hash. Check whether the repo enforces **DCO sign-off (`git commit -s` / `Signed-off-by:`)**, **Conventional Commits** (`fix:` / `feat:` / `perf:`), or an **entry in `docs/changelog.rst` / `CHANGELOG.md`**.
-   - **Direct-PR Repos**: If the issue is unassigned, reproducible at `HEAD`, has no competing open PR, and `CONTRIBUTING.md` does not mandate prior approval, implement the fix + regression test on a clean feature branch and open the PR directly.
-   - **Discussion-First Repos & High-Signal Maintainer Reply Package (`I`/`my` Voice + Complete Scripts from Draft 1)**: If `CONTRIBUTING.md` or maintainer norms require discussing before opening a PR (or when replying to maintainer feedback on a benchmark/bug issue), prepare and verify the local branch first. Draft comments using first-person singular (**`I` / `my`**, never `"we"` / `"our"`) with **short, scannable top-level prose** (`Summary Table` → `Key Takeaway` → `Summary of Options for the PR` → `Unit Test`) followed immediately in **Draft 1** by collapsible `<details>` blocks containing **100% of proposed code diffs (`git diff`) and the complete self-contained benchmark/verification script reproducing every reported metric** (zero gatekeeping or making the user/maintainer ask for missing scripts later).
-   - **Human-Consent Gate for Public Posts**: Always obtain explicit user approval before posting public comments or opening PRs under the user's GitHub identity.
+   - Inspect `.github/pull_request_template.md` (and `.github/PULL_REQUEST_TEMPLATE/*.md`, `pull_request_template.md`, `docs/pull_request_template.md`), `CONTRIBUTING.md`, `.github/workflows/*`, `.releaserc*`, `AI_POLICY.md`, assignees, and open PRs via GitHub API/CLI (`Law 1`).
+   - **Live `HEAD`, Active Feature-Branch & Test-Data Pre-Gate**: Verify on a fresh clone of the real default/integration branch (`gh api repos/<owner>/<repo> --jq .default_branch` or `CONTRIBUTING.md` target such as `develop` vs. `main`) **and** active `feature/*` branches (`git log --all -S "<symbol>"`) that the issue is unresolved. Check `Makefile`, `conftest.py`, and CI workflows for pinned external test-data archives, **DCO sign-off (`git commit -s` / `Signed-off-by:`)**, **Conventional Commits**, and `CHANGELOG.md` / `docs/changelog.rst` gates.
+   - **Direct-PR vs. Discussion-First Repos**: If unassigned, reproducible at `HEAD`, no competing PR, and no prior-approval rule, implement fix + regression test on a feature branch and prepare the PR. For discussion-first repos or maintainer replies, verify locally first and draft comments in first-person singular (**`I` / `my`**, never `"we"` / `"our"`) with scannable top-level prose (`Summary Table` → `Key Takeaway` → `Summary of Options` → `Unit Test`) plus collapsible `<details>` in **Draft 1** holding `100%` of `git diff` and the complete repro/benchmark script.
+   - **Human-Consent Gate**: Always obtain explicit user approval before posting public comments or opening PRs.
 2. **Owner PR Format Precedence (`PULL_REQUEST_TEMPLATE.md` > Merged PR Exemplars > `CONTRIBUTING.md` Prose)**:
-   - Many repositories maintain both a prose `CONTRIBUTING.md` (which describes general guidelines such as "state the problem and solution") and a machine/reviewer-facing `.github/pull_request_template.md` (which defines the exact Markdown headings and task-list `[x]` checkboxes expected in every PR box, e.g., `## Description`, `## Related Issue(s)`, `## AI-Assisted Development`).
-   - **Strict Precedence Order**:
-     1. **`.github/pull_request_template.md` (or `.github/PULL_REQUEST_TEMPLATE/*.md`, `pull_request_template.md`, `docs/pull_request_template.md`)**: When present, **100% of its non-comment Markdown headings (`^#{1,4}\s+`) and task-list checkboxes (`- [x]` / `- [ ]`) must be preserved verbatim** as the top-level structure of the PR description. Any diagnostic tables (`≤ 4` columns) or collapsible `<details>` verification blocks are nested *inside* the owner's `## Description` (or equivalent) section—never replacing the owner's headings.
-     2. **Recent Merged PR Exemplars (`gh pr list --state merged -L 5`)**: When no PR template file exists, inspect the last 3–5 merged PRs by core maintainers to match their title prefix (`fix(scope):` vs. `[BUG]`) and body layout.
-     3. **`CONTRIBUTING.md` Prose Guidelines**: Satisfy all required content points within the template structure above.
-   - Run `audit_engine.py <repo> --init-pr-body <draft_pr_body.md>` to extract a comment-stripped starter directly from the upstream template, then pass `--pr-body <draft_pr_body.md>` to `audit_engine.py <repo> --platform pr` to deterministically verify heading and checkbox parity before opening or updating the PR.
-3. **Closing Keyword Parity (`Fixes #N` vs. `Part of #N` / `Addresses #N`) & Bare `#N` Auto-Link Hygiene (`BG-6`)**:
-   - Write auto-closing keywords (`Fixes #N`, `Closes #N`, `Resolves #N`) **only** when the PR satisfies `100%` of the issue's stated sub-requirements, acceptance checkboxes, and target platforms.
-   - When a PR intentionally addresses a subset of a multi-part issue (or fixes one platform/module while leaving sibling items open), use non-closing references (`Part of #N` or `Addresses #N`) and explicitly state which items are covered vs. remaining so neither maintainers nor review bots flag a scope mismatch.
-   - Never leave bare ordinal/rank tokens (`#1`, `#2`, `#3`) outside backticks in upstream PR prose — GitHub/GitLab auto-link bare `#N` to unrelated upstream issues and emit irreversible timeline mentions; write `1st`/`2nd`/`3rd` or wrap rank markers in inline code (`` `#1` ``) and check with `audit_engine.py --platform pr --pr-body <draft.md>` (`BG-6`).
-4. **Diff-Scoped Hygiene, Commit Timestamp Freshness & Author Identity Parity (`audit_engine.py --platform pr`)**:
-   - Always run `audit_engine.py` (`skills/xpublish/scripts/audit_engine.py`) with `--platform pr --pr-body <draft.md>` prior to `git push`.
-   - Format and lint (`ruff`, `flake8`, `black`, `prettier`, `docformatter`) **strictly on touched lines/files** so the PR diff never includes unrelated style churn or fails on pre-existing upstream lint debt.
-   - **Rebased Local Branch Timestamp Reset (`AuthorDate` vs. `CommitDate`)**: When rebasing an older local branch onto live `origin/main` before opening a PR, Git preserves the original `AuthorDate` (`%at`), which displays on GitHub as *"committed last week/month"* even if pushed today. Unless preserving cherry-pick or external co-author provenance, run `git commit --amend --reset-author --no-edit` so both `AuthorDate` and `CommitDate` reflect the live verification timestamp, and verify that `git config user.name` matches prior commits under the same `user.email` in that repository.
-5. **Automated Review-Bot & Outside-Diff Convergence (`@coderabbitai`, etc.)**:
-   - After opening or pushing to a PR on repositories with automated review bots (`@coderabbitai[bot]`, `sourcery-ai`, `sonarcloud`), fetch **both**:
-     1. Inline diff comments (`/repos/<owner>/<repo>/pulls/<id>/comments`)
-     2. Top-level review bodies (`/repos/<owner>/<repo>/pulls/<id>/reviews`), specifically expanding `<details>` sections for **`Outside diff range comments`** and **`Nitpick comments`** (where assertive bots place findings about callers, sibling state-reset methods, or test assertions outside the modified diff hunk).
-   - **In-Scope Relevance Filter**: Implement fixes for bot comments that affect correctness, state lifecycle, security, or test coverage of the touched feature/function; politely decline or defer out-of-scope pre-existing refactoring suggestions to keep the PR atomic.
+   - **1. Template File (`.github/pull_request_template.md`, `.github/PULL_REQUEST_TEMPLATE/*.md`, `pull_request_template.md`, `docs/pull_request_template.md`)**: Preserve **100% of non-comment Markdown headings (`^#{1,4}\s+`) and checkboxes (`- [x]` / `- [ ]`) verbatim**; nest diagnostic tables (`≤ 4` cols) and `<details>` verification inside the owner's `## Description` section.
+   - **2. Merged PR Exemplars (`gh pr list --state merged -L 5`)**: Match core maintainer title prefix and body layout when no template exists.
+   - **3. `CONTRIBUTING.md` Prose**: Satisfy all content rules inside the structure above.
+   - Extract a starter via `audit_engine.py <repo> --init-pr-body <draft_pr_body.md>` and validate parity via `--platform pr --pr-body <draft_pr_body.md>`.
+3. **Closing Keyword Parity (`Fixes #N` vs. `Part of #N` / `Addresses #N`) & Bare `#N` Guard (`BG-6`)**:
+   - Use auto-closing keywords (`Fixes #N`, `Closes #N`, `Resolves #N`) **only** when satisfying `100%` of issue requirements, checkboxes, and platforms; use `Part of #N` / `Addresses #N` for partial scope and state remaining items explicitly.
+   - Never leave bare ordinal tokens (`#1`, `#2`, `#3`) outside backticks in upstream PR prose (GitHub/GitLab auto-link them to unrelated issues); write `1st`/`2nd`/`3rd` or `` `#1` `` and verify with `audit_engine.py --platform pr --pr-body <draft.md>` (`BG-6`).
+4. **Diff-Scoped Hygiene, Timestamp Freshness & Author Parity (`audit_engine.py --platform pr`)**:
+   - Run `audit_engine.py --platform pr --pr-body <draft.md>` before `git push`; format/lint (`ruff`, `flake8`, `black`, `prettier`, `docformatter`) **strictly on touched lines/files**.
+   - **Rebased Branch Timestamp Reset**: After rebasing an older local branch onto live `origin/main`, run `git commit --amend --reset-author --no-edit` (unless preserving external co-author provenance) so `AuthorDate` and `CommitDate` reflect live verification, and confirm `git config user.name` matches prior repo commits under the same `user.email`.
+5. **Public-Push Commit Ancestry & Clean Lineage Gate (`R_pub/<base>..HEAD`, `--platform pr` & `--platform github`)**:
+   - `git push` transfers every commit in `<base>..HEAD`—a secret, `.env`/key file, hardcoded user path, or embargoed artifact added in `HEAD~2` and deleted in `HEAD~1` remains recoverable in Git history.
+   - Run `audit_engine.py <repo> --platform <pr|github>` (optional `--base-ref <ref>`; otherwise auto-resolves `<ancestry_base>` via `git merge-base HEAD` across `@{upstream}`, `origin/main`, `origin/master`, `main`, `master`, auditing up to `200` commits / `5 MiB` patch) to block:
+     1. **Deleted Sensitive Files (`git log --diff-filter=D`)**: `.env`, `.env.*` (except templates like `.env.example`), `*.pem`, `*.key`, `id_rsa`, `id_ed25519`, `credentials.json`, secret/token configs.
+     2. **Ancestor-Commit Secret & Dual-OS Path Leaks (`git log -p`)**: Secret signatures or hardcoded user paths (`C:\Users\<user>`, `/Users/<user>/`, `/home/<user>`) on any added (`+`) line of unpushed ancestors.
+   - **Clean Public-Base Re-Branching (`R_pub/<base>`)**: When `> 1` unpushed commits emit the ancestry advisory, verify zero private/embargoed ancestry; if contaminated, branch cleanly off `<public-remote>/<base>` (`git checkout -b <public-branch> <public-remote>/<base>`) and port only audited public commits.
+6. **Automated Review-Bot & Outside-Diff Convergence (`@coderabbitai`, etc.)**:
+   - Fetch **both** inline comments (`/repos/<owner>/<repo>/pulls/<id>/comments`) and top-level review bodies (`/repos/<owner>/<repo>/pulls/<id>/reviews`), expanding `<details>` for **`Outside diff range comments`** and **`Nitpick comments`**.
+   - Fix correctness, lifecycle, security, or coverage findings in-scope; politely defer pre-existing out-of-scope refactors to keep the PR atomic.
 
 ---
 
 ## 7. Cross-Account Profile & Mirror Synchronization Hygiene
 
-When propagating a repository's version badge or empirical metrics across an organization profile (`<org>/.github/profile/README.md`) and personal profile (`<user>/<user>/README.md`):
-1. **Rebase Before Push**: Execute `git pull --rebase origin main` prior to pushing profile READMEs to incorporate concurrent remote commits cleanly.
-2. **Post-Merge Index Deduplication**: When resolving merge conflicts on numbered portfolio tables, verify `1:1` primary-key uniqueness (`0` duplicate index rows such as two `01 //` entries) prior to pushing.
+When syncing badges or metrics across org (`<org>/.github/profile/README.md`) and personal (`<user>/<user>/README.md`) profiles:
+1. **Rebase Before Push**: Run `git pull --rebase origin main` before pushing.
+2. **Post-Merge Index Deduplication**: Verify `1:1` primary-key uniqueness (`0` duplicate rows such as two `01 //` entries) after resolving conflicts.
 
 ---
 
 ## 8. Pre-Publish Verification Checklist (Automated Gate)
 
-Before pushing any `README.md`, benchmark report, Release body, or Upstream PR to GitHub, run these 10 deterministic checks:
+Run these 11 deterministic checks before pushing any `README.md`, benchmark report, Release body, or Upstream PR:
 
-- [ ] **Owner PR Template & Identity Parity (`--platform pr --pr-body`)**: Does the draft PR description preserve 100% of `.github/pull_request_template.md` headings and task-list checkboxes (`PULL_REQUEST_TEMPLATE > CONTRIBUTING.md`), with fresh `AuthorDate`/`CommitDate` (`git commit --amend --reset-author --no-edit`) and consistent `user.name`?
-- [ ] **Iframe Budget (`≤ 2` Mermaid Blocks per Page)**: Does `README.md` contain at most `2` `flowchart` blocks and **`0` `xychart-beta` blocks**?
-- [ ] **White-Mode Canvas Wrapper**: Does every Mermaid block include `%%{init: {'theme': 'neutral'}}%%` and an outer `subgraph Canvas [" "]` with `style Canvas fill:#ffffff,...`?
-- [ ] **4-Guardrail Lexer Scan (`0` Hazards)**:
-  - `0` occurrences of `<br>` or `<br/>` inside ` ```mermaid ` blocks
-  - `0` occurrences of `--` inside quoted Mermaid labels `["..."]`
-  - `0` occurrences of chained `&` edges (`A & B --> C`)
-  - `0` multi-byte emojis inside ` ```mermaid ` blocks
-- [ ] **Live `mermaid.ink` Compiler Check**: Does every Mermaid block compile via `https://mermaid.ink/svg/pako:...` with `HTTP 200`, `role="flowchart-v2"`, `SyntaxError=False`, and SVG size `< 30 KB`?
-- [ ] **Publication-Grade Static Figures (`§3.D`)**: Are static diagrams cleanly separated from KPI metric cards/pill badges, restricted to `#ffffff` + `≤ 2` muted accent inks (`0` shadows), with hidden top/right spines on plots and `0` overlapping labels at `100%` raster scale?
-- [ ] **Release Notes Diagram Embed**: Do GitHub Release Notes use pre-rendered raw `PNG`/`SVG` image links (`§3.D.4`) instead of fenced ` ```mermaid ` blocks?
-- [ ] **Viewport-Safe Table Width (`≤ 4` Prose Columns)**: Do all explanatory/fix tables have `≤ 4` columns (`# & Target` merged) so the rightmost column never clips inside an `840px` GitHub PR box?
-- [ ] **Zero-Mojibake Encoding Check**: Were all clipboard/file writes executed via UTF-8 (`encoding="utf-8"`) or Win32 `CF_UNICODETEXT` (`UTF-16LE`) with `0` replacement characters (`\ufffd`)?
-- [ ] **Link, Diff & Mirror Integrity**: Do `audit_workspace_docs.py --allow-latex` and `audit_engine.py --platform <github|pr>` pass with `0` blocking issues and `0` advisory warnings?
+- [ ] **Owner PR Template & Identity Parity (`--platform pr --pr-body`)**: 100% of `.github/pull_request_template.md` headings/checkboxes preserved (`PULL_REQUEST_TEMPLATE > CONTRIBUTING.md`), fresh `AuthorDate`/`CommitDate` (`--reset-author`), consistent `user.name`.
+- [ ] **Public-Push Commit Ancestry Gate (`R_pub/<base>..HEAD`)**: `audit_engine.py --platform <github|pr>` confirms `0` deleted credential/key files, `0` ancestor secrets or Dual-OS user paths in `<base>..HEAD`, and clean branching off `R_pub/<base>`.
+- [ ] **Iframe Budget (`≤ 2` Mermaid Blocks)**: At most `2` `flowchart` blocks and **`0` `xychart-beta` blocks**.
+- [ ] **White-Mode Canvas Wrapper**: Every Mermaid block has `%%{init: {'theme': 'neutral'}}%%` + `subgraph Canvas [" "]` (`fill:#ffffff`).
+- [ ] **4-Guardrail Lexer Scan (`0` Hazards)**: `0` `<br>`/`<br/>`, `0` `--` inside quoted `["..."]`, `0` chained `&` edges, `0` multi-byte emojis inside ` ```mermaid `.
+- [ ] **Live `mermaid.ink` Check**: Every Mermaid block compiles via `https://mermaid.ink/svg/pako:...` (`HTTP 200`, `role="flowchart-v2"`, `SyntaxError=False`, `< 30 KB` SVG).
+- [ ] **Publication-Grade Static Figures (`§3.D`)**: Separated from KPI cards/pills, `#ffffff` + `≤ 2` muted inks (`0` shadows), hidden top/right plot spines, `0` overlapping labels at `100%` scale.
+- [ ] **Release Notes Diagram Embed**: GitHub Release Notes embed pre-rendered `PNG`/`SVG` URLs (`§3.D.4`), zero raw ` ```mermaid ` blocks.
+- [ ] **Viewport-Safe Table Width (`≤ 4` Prose Columns)**: Explanatory/fix tables use `≤ 4` cols (`# & Target` merged) for `840px` PR boxes.
+- [ ] **Zero-Mojibake Encoding**: UTF-8 file writes (`encoding="utf-8"`) and Win32 `CF_UNICODETEXT` (`UTF-16LE`) clipboard with `0` `\ufffd` chars.
+- [ ] **Link, Diff & Mirror Integrity**: `audit_workspace_docs.py --allow-latex` and `audit_engine.py --platform <github|pr>` exit `0` (`0` blocking, `0` advisory).

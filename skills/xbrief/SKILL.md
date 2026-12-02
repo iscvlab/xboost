@@ -23,7 +23,7 @@ Red failure modes to prevent:
 
 | Need | Use Instead |
 | :--- | :--- |
-| Construct an `implementation_plan.md` with inline grilling options | [`/xplan`](../xplan/SKILL.md) (or chain `/xbrief /xplan`) |
+| Construct an `implementation_plan.md` architecture & decision record | [`/xplan`](../xplan/SKILL.md) (or chain `/xbrief /xplan`) |
 | Execute complex multi-file coding, debugging, or simulations | [`/xboost`](../xboost/SKILL.md) (or chain `/xbrief /xboost`) |
 | Primary-source API/SDK lookup or 5-wave precedent harvesting | [`/xdeep-research`](../xdeep-research/SKILL.md) |
 | Sync or rewrite documentation across the workspace | [`/xsync`](../xsync/SKILL.md) |
@@ -32,7 +32,7 @@ Red failure modes to prevent:
 | Author or distill a global agent skill | [`/xcreate-skill`](../xcreate-skill/SKILL.md) |
 | Ratchet post-session bug/optimization patterns into Playbooks or evolve universal laws | [`/xlearn`](../xlearn/SKILL.md) |
 | Extract text and CSV tables from standalone PDFs or scanned images | [`/xocr`](../xocr/SKILL.md) |
-| Non-intrusive desktop GUI automation (`Ghost Click` / `UIA` / `Set-of-Mark`) | [`/xmouse`](../xmouse/SKILL.md) |
+| General UIA/desktop automation (`/cua-driver`) vs. opaque CAD viewport SoM/Reflex drags (`/xmouse`) | `/cua-driver` / [`/xmouse`](../xmouse/SKILL.md) |
 | Write an end-of-session kickoff handoff prompt | [`/xkickoff`](../xkickoff/SKILL.md) |
 
 If the task is exclusively one of these standalone workflows without needing a workspace doc briefing first, delegate to that skill and halt.
@@ -69,8 +69,8 @@ Search `*.md` in the current workspace, including hidden skill or configuration 
 * **Opt-In [`/xlaya`](../xlaya/SKILL.md) Sidecar Rule (`/xbrief /xlaya`)**:
   * When invoked alongside `/xlaya` (or `/laya`) in a multi-file unpinned documentation corpus, long specification, or sharded `L1`/`L2` playbook directory (`playbooks/*.md` / `docs/playbooks/*.md`), use [`/xlaya`](../xlaya/SKILL.md) (`shortlist` / `score`, `--profile nano` for pure-Python local speed) to semantically rank heading sections and select exact `#L<start>-L<end>` spans before executing Pass B reads.
 * **Opt-In [`/xultra`](../xultra/SKILL.md) Elastic Subsystem Scout Rule (`/xbrief /xultra`)**:
-  * When invoked alongside `/xultra` across a multi-root workspace or large specification corpus, fan out **Elastic Read-Only Subsystem Scouts** (1 scout per subsystem root or spec cluster, each applying the per-window 8-file Pass-B reading bound) to return **Telegraphic Briefing Table Rows** without bloating the main thread's context window.
-* **Discovery & Reading Tools**: Use native file-reading (`read_file` / `view_file`) and platform search (`rg --hidden`, `grep`, or PowerShell `Select-String`). When a user-pinned or canonical workspace specification exists only as a `.pdf` or raster image with no extracted `.md` equivalent yet, automatically invoke [`/xocr`](../xocr/SKILL.md) ([`../xocr/scripts/ocr_runner.py`](../xocr/scripts/ocr_runner.py), using `--pages` for targeted Pass A/B slicing) to extract `extracted_document.md` and `table_p*.csv`.
+  * When invoked alongside `/xultra` across a multi-root workspace or large specification corpus, fan out **Elastic Read-Only Subsystem Scouts** (1 scout per subsystem root or spec cluster, each applying the per-window 8-file Pass-B reading bound) to return **Telegraphic Briefing Table Rows** without bloating the main thread's context window. In an active `/swarm`, run the briefing once (coordinator or 1 dedicated scout), post the table as `#seq`, and pass `fork:"<member>"` or reference `#seq` so peer workers avoid repeating Pass A/B reads.
+* **Discovery & Reading Tools**: Use native file-reading (`read_file`) and platform search (`rg --hidden`, `grep`, or PowerShell `Select-String`). When a user-pinned or canonical workspace specification exists only as a `.pdf` or raster image with no extracted `.md` equivalent yet, automatically invoke [`/xocr`](../xocr/SKILL.md) ([`../xocr/scripts/ocr_runner.py`](../xocr/scripts/ocr_runner.py), using `--pages` for targeted Pass A/B slicing) to extract `extracted_document.md` and `table_p*.csv`.
 
 #### Authority Hierarchy (Cap at 8 Files per Context Window)
 
@@ -103,7 +103,6 @@ Present the structured briefing table before proceeding:
 
 * If two authoritative documents conflict, state the contradiction explicitly before editing or generating content.
 * Public status terms (`LIVE`, `REGISTERED`, `PREPARED`, `IN PIPELINE`, `DRAFT`) belong to [`/xsync`](../xsync/SKILL.md); adhere to that vocabulary without inventing alternate statuses.
-* Ensure all user-facing text uses direct Unicode characters (e.g. `→`, `•`, `✓`, `²`) and zero LaTeX delimiters.
 
 ### Step 6: Pre-Flight Verification & Composable Execution Handoff
 

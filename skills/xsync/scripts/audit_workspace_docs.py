@@ -4,7 +4,8 @@
 Universal Workspace Documentation & Cross-File Consistency Auditor (/xsync).
 Repository-agnostic deterministic verifier for Markdown (.md) and HTML (.html) suites:
   1. Relative Markdown Link Integrity (verifies local targets exist on disk)
-  2. Zero-LaTeX Math Policy (flags inline $...$ or \\rightarrow / \\times outside code spans)
+  2. Hybrid Unicode + KaTeX Typography Policy (flags raw symbol macros & trivial single-symbol
+     $...$ abuse while permitting genuine multi-term KaTeX; --strict-zero-latex for legacy mode)
   3. Zero-Stale Deprecated Value Sweep (--deprecated "old_term_1,old_term_2")
   4. Exact SHA-256 Distribution Mirror Parity (--mirror "src:dst" + auto docs_reference/ detection)
   5. Optional Delegation to Repo-Local Auditor (scripts/audit_docs.py)
@@ -12,6 +13,7 @@ Repository-agnostic deterministic verifier for Markdown (.md) and HTML (.html) s
 
 import argparse
 import hashlib
+import json
 import os
 import re
 import subprocess
@@ -20,8 +22,6 @@ from pathlib import Path
 from urllib.parse import unquote
 
 sys.dont_write_bytecode = True
-if sys.stdout and hasattr(sys.stdout, "reconfigure"):
-    sys.stdout.reconfigure(encoding="utf-8")
 
 EXCLUDED_DIRS = {
     ".git",
@@ -38,9 +38,17 @@ EXCLUDED_DIRS = {
 UNSAFE_PARENT_NAMES = {"desktop", "documents", "downloads", "users", "home", "temp", "tmp", ""}
 
 LATEX_CMD_RE = re.compile(r"\\(?:rightarrow|leftarrow|leftrightarrow|times|approx|pm|leq|geq)\b")
+DISPLAY_DOLLAR_RE = re.compile(r"(?<!\\)\$\$[\s\S]*?(?<!\\)\$\$")
 INLINE_DOLLAR_RE = re.compile(
-    r"(?<![\\`\w])\$(?!\s|\d[\d,.]*(?:\s|$|[),.;:|]))([^$\n`|]{1,80}?)(?<!\s|\\)\$(?![\w`])"
+    r"(?<![\\`\w\$])\$(?!\$|\s|\d[\d,.]*(?:\s|$|[),.;:|]))([^$\n`|]{1,120}?)(?<!\s|\\)\$(?![\w`\$])"
 )
+MULTI_TERM_MATH_RE = re.compile(
+    r"\\(?:frac|dfrac|tfrac|sum|int|iint|prod|sqrt|lim|partial|nabla|begin|left|right|"
+    r"log|ln|exp|sin|cos|tan|min|max|arg|hat|bar|tilde|vec|mathbf|mathrm|text|mathbb|mathcal|"
+    r"alpha|beta|gamma|delta|epsilon|theta|lambda|mu|sigma|tau|phi|omega|Delta|Sigma|Omega|Pi)\b"
+    r"|[=].*[+\-*/()]|[+\-*/].*[=]"
+)
+TRIVIAL_UNIT_POW_RE = re.compile(r"^[A-Za-z0-9]+\^(?:\{?[0-9+\-]+\}?)$")
 MD_LINK_RE = re.compile(r"\[([^\]]+)\]\(([^)]+)\)")
 
 
@@ -136,12 +144,44 @@ def discover_agent_skill_roots(ws_root: Path = None) -> list:
             rp = c.resolve()
             if ws_skills_resolved and rp == ws_skills_resolved:
                 continue
-            if (c.parent / "llms.txt").is_file() and (c.parent / "benchmarks" / "run_xboost_benchmark.py").is_file():
+            if (
+                (c.parent / ".git").exists()
+                and (c.parent / "llms.txt").is_file()
+                and not (c.parent / "skills.json").is_file()
+                and not (c.parent / "config.json").is_file()
+            ):
                 continue
             if rp not in seen:
                 seen.add(rp)
                 roots.append(c)
     return roots
+
+
+def _load_optional_excluded_skills(host_root: Path) -> set:
+    """Load optional excluded skill names from sibling `skills.json` if present."""
+    for base in (host_root.parent, host_root.resolve().parent):
+        skills_json = base / "skills.json"
+        if skills_json.is_file():
+            try:
+                data = json.loads(skills_json.read_text(encoding="utf-8", errors="replace"))
+            except (OSError, ValueError):
+                return set()
+            if not isinstance(data, dict):
+                return set()
+            raw_excl = data.get("exclude", [])
+            if not isinstance(raw_excl, list):
+                return set()
+            return {str(item).strip() for item in raw_excl if isinstance(item, str) and str(item).strip()}
+    return set()
+
+
+def _collect_dir_rel_files(base_dir: Path) -> set:
+    """Collect relative file paths inside a skill directory, excluding bytecode cache files."""
+    return {
+        f.relative_to(base_dir)
+        for f in base_dir.rglob("*")
+        if f.is_file() and "__pycache__" not in f.parts and f.suffix != ".pyc"
+    }
 
 
 def discover_federated_context(ws_root: Path, include_obsidian: bool = False) -> tuple:
@@ -152,12 +192,23 @@ def discover_federated_context(ws_root: Path, include_obsidian: bool = False) ->
     script_root = Path(__file__).resolve().parents[2]
     agent_roots = discover_agent_skill_roots(ws_root)
     primary_host_root = agent_roots[0] if agent_roots else (Path.home() / ".gemini" / "config" / "skills")
+    excluded_skills = _load_optional_excluded_skills(primary_host_root)
+    dormant_root = (
+        primary_host_root.parent / "skills_dormant"
+        if (primary_host_root.parent / "skills_dormant").is_dir()
+        else primary_host_root.resolve().parent / "skills_dormant"
+    )
+    plugins_root = (
+        primary_host_root.parent / "plugins"
+        if (primary_host_root.parent / "plugins").is_dir()
+        else primary_host_root.resolve().parent / "plugins"
+    )
     proto_master = (
-        (ws_root / "skills" / "xpublish" / "references" / "github_readme_protocol.md")
-        if (ws_root / "skills" / "xpublish" / "references" / "github_readme_protocol.md").is_file()
+        (primary_host_root / "xpublish" / "references" / "github_readme_protocol.md")
+        if (primary_host_root / "xpublish" / "references" / "github_readme_protocol.md").is_file()
         else (script_root / "xpublish" / "references" / "github_readme_protocol.md")
         if (script_root / "xpublish" / "references" / "github_readme_protocol.md").is_file()
-        else (primary_host_root / "xpublish" / "references" / "github_readme_protocol.md")
+        else (ws_root / "skills" / "xpublish" / "references" / "github_readme_protocol.md")
     )
 
     # Check all installed local agent skill roots for legacy deprecated skill directories
@@ -243,14 +294,43 @@ def discover_federated_context(ws_root: Path, include_obsidian: bool = False) ->
                 installed_host_dirs = [
                     aroot / sdir.name for aroot in agent_roots if (aroot / sdir.name).is_dir()
                 ]
-                distinct_host_dirs = [
-                    hdir for hdir in installed_host_dirs if hdir.resolve() != sdir.resolve()
-                ]
+                primary_skill_dir = primary_host_root / sdir.name
+                dormant_skill_dir = dormant_root / sdir.name
+                canon_dir = None
+                if primary_skill_dir.is_dir():
+                    canon_dir = primary_skill_dir
+                elif sdir.name in excluded_skills and dormant_skill_dir.is_dir():
+                    canon_dir = dormant_skill_dir
+                elif plugins_root.is_dir():
+                    direct_plugin_skill = plugins_root / cand.name / "skills" / sdir.name
+                    if direct_plugin_skill.is_dir():
+                        canon_dir = direct_plugin_skill
+                    else:
+                        canon_dir = next(
+                            (p for p in sorted(plugins_root.glob(f"*/skills/{sdir.name}")) if p.is_dir()),
+                            None,
+                        )
+
+                if canon_dir is not None:
+                    canon_res = canon_dir.resolve()
+                    mirror_targets = []
+                    seen_target_res = {canon_res}
+                    for tdir in [sdir, *installed_host_dirs]:
+                        tres = tdir.resolve()
+                        if tres not in seen_target_res:
+                            seen_target_res.add(tres)
+                            mirror_targets.append(tdir)
+                    canon_rel = _collect_dir_rel_files(canon_dir)
+                    for tdir in mirror_targets:
+                        rel_files = canon_rel | _collect_dir_rel_files(tdir)
+                        for rel_f in sorted(rel_files):
+                            auto_mirrors.append((canon_dir / rel_f, tdir / rel_f))
+                    continue
+
                 if (
                     cand == ws_root
                     and primary_host_root.is_dir()
                     and primary_host_root.resolve() != skills_sub.resolve()
-                    and not (primary_host_root / sdir.name).is_dir()
                 ):
                     ghost_errors.append(
                         f"[{cand.name}/skills/{sdir.name}] Skill directory not installed in primary host root"
@@ -261,16 +341,11 @@ def discover_federated_context(ws_root: Path, include_obsidian: bool = False) ->
                         f"[{cand.name}/skills/{sdir.name}] Ghost skill directory not present in any host skills root"
                     )
                     continue
-                for hdir in distinct_host_dirs:
-                    rel_files = {
-                        f.relative_to(sdir)
-                        for f in sdir.rglob("*")
-                        if f.is_file() and "__pycache__" not in f.parts and f.suffix != ".pyc"
-                    } | {
-                        f.relative_to(hdir)
-                        for f in hdir.rglob("*")
-                        if f.is_file() and "__pycache__" not in f.parts and f.suffix != ".pyc"
-                    }
+                sdir_rel = _collect_dir_rel_files(sdir)
+                for hdir in installed_host_dirs:
+                    if hdir.resolve() == sdir.resolve():
+                        continue
+                    rel_files = sdir_rel | _collect_dir_rel_files(hdir)
                     for rel_f in sorted(rel_files):
                         auto_mirrors.append((sdir / rel_f, hdir / rel_f))
 
@@ -402,7 +477,8 @@ def audit_workspace(args) -> int:
         if suffix == ".md":
             for m in MD_LINK_RE.finditer(prose):
                 label, raw_target = m.group(1), m.group(2).strip()
-                target_url = raw_target.split()[0].strip("<>") if raw_target else ""
+                raw_token = raw_target.split()[0] if raw_target else ""
+                target_url = raw_token.strip("<>")
                 if not target_url or target_url.startswith(
                     (
                         "http://",
@@ -419,25 +495,60 @@ def audit_workspace(args) -> int:
                     )
                 ):
                     continue
+                if re.search(r"<[^>\s/\\]+>", raw_token) or ("<" in target_url and ">" in target_url):
+                    continue
                 clean_rel = unquote(target_url.split("#")[0].split("?")[0].strip())
                 if not clean_rel:
+                    continue
+                if "\\" in clean_rel:
+                    broken_links += 1
+                    errors.append(
+                        f"[{rel_doc}] Backslash in relative link (use POSIX `/`): `[{label}]({target_url})`"
+                    )
                     continue
                 resolved = (doc.resolve().parent / clean_rel).resolve()
                 if not resolved.exists():
                     broken_links += 1
                     errors.append(f"[{rel_doc}] Broken relative link: `[{label}]({target_url})`")
 
-        # 2. Zero-LaTeX Math Policy Check
+        # 2. Hybrid Unicode + KaTeX Typography Check (or --strict-zero-latex)
         if not args.allow_latex:
-            for m in LATEX_CMD_RE.finditer(prose):
-                latex_hits += 1
-                errors.append(f"[{rel_doc}] LaTeX command `{m.group(0)}` detected (use native Unicode symbols).")
-            if suffix == ".md":
-                for m in INLINE_DOLLAR_RE.finditer(prose):
-                    inner = m.group(1)
-                    if any(op in inner for op in ("\\", "^", "_", "=", "\\times", "\\rightarrow")):
-                        latex_hits += 1
-                        errors.append(f"[{rel_doc}] Inline LaTeX math `${inner}$` detected (use native Unicode).")
+            strict_zero = getattr(args, "strict_zero_latex", False)
+            if strict_zero:
+                for m in LATEX_CMD_RE.finditer(prose):
+                    latex_hits += 1
+                    errors.append(f"[{rel_doc}] LaTeX command `{m.group(0)}` detected (use native Unicode symbols).")
+                if suffix == ".md":
+                    for m in INLINE_DOLLAR_RE.finditer(prose):
+                        inner = m.group(1)
+                        if any(op in inner for op in ("\\", "^", "_", "=", "\\times", "\\rightarrow")):
+                            latex_hits += 1
+                            errors.append(f"[{rel_doc}] Inline LaTeX math `${inner}$` detected (use native Unicode).")
+            else:
+                # Hybrid 2A: allow display $$...$$ and genuine multi-term inline KaTeX equations,
+                # while flagging bare raw symbol macros and trivial single-symbol/unit $...$ abuse.
+                math_prose = DISPLAY_DOLLAR_RE.sub("", prose) if suffix == ".md" else prose
+                if suffix == ".md":
+                    def _check_inline(match):
+                        nonlocal latex_hits
+                        inner = match.group(1).strip()
+                        if MULTI_TERM_MATH_RE.search(inner):
+                            return ""
+                        if LATEX_CMD_RE.search(inner) or TRIVIAL_UNIT_POW_RE.fullmatch(inner):
+                            latex_hits += 1
+                            errors.append(
+                                f"[{rel_doc}] Trivial inline LaTeX `${inner}$` detected "
+                                "(use direct native Unicode symbols; reserve KaTeX for multi-term equations)."
+                            )
+                        return ""
+
+                    math_prose = INLINE_DOLLAR_RE.sub(_check_inline, math_prose)
+                for m in LATEX_CMD_RE.finditer(math_prose):
+                    latex_hits += 1
+                    errors.append(
+                        f"[{rel_doc}] Raw LaTeX symbol macro `{m.group(0)}` outside math block "
+                        "(use native Unicode symbols)."
+                    )
 
         # 3. Deprecated Term Zero-Hit Sweep (skip immutable changelogs)
         is_historical = "changelog" in doc.name.lower() or "history" in doc.name.lower()
@@ -454,7 +565,12 @@ def audit_workspace(args) -> int:
     if broken_links == 0:
         passes.append(f"Relative Markdown links verified across {len(docs)} files (0 broken links).")
     if not args.allow_latex and latex_hits == 0:
-        passes.append("Zero-LaTeX Math Policy verified (0 inline LaTeX leaks).")
+        label = (
+            "Zero-LaTeX Math Policy"
+            if getattr(args, "strict_zero_latex", False)
+            else "Hybrid Unicode + KaTeX Typography"
+        )
+        passes.append(f"{label} verified (0 raw symbol LaTeX leaks).")
     if deprecated_terms and deprecated_hits == 0:
         passes.append(f"Deprecated value sweep clean (0 hits for {deprecated_terms}).")
 
@@ -546,6 +662,8 @@ def audit_workspace(args) -> int:
 
 
 def main():
+    if sys.stdout and hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")
     parser = argparse.ArgumentParser(description="Universal Workspace Documentation Auditor (/xsync)")
     parser.add_argument("workspace", nargs="?", default=".", help="Target workspace root directory (default: .)")
     parser.add_argument(
@@ -560,7 +678,12 @@ def main():
         default=[],
         help="Explicit mirror pair 'src_rel_path:dst_rel_path' for SHA-256 content parity check",
     )
-    parser.add_argument("--allow-latex", action="store_true", help="Allow inline LaTeX math syntax in docs")
+    parser.add_argument("--allow-latex", action="store_true", help="Disable all LaTeX typography checks")
+    parser.add_argument(
+        "--strict-zero-latex",
+        action="store_true",
+        help="Enforce strict legacy zero-LaTeX mode (flag all inline $...$ formulas)",
+    )
     parser.add_argument(
         "--include-obsidian",
         action="store_true",

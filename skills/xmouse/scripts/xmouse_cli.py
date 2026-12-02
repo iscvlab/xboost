@@ -20,9 +20,6 @@ from typing import Any, Dict, List, Optional, Tuple, Union
 
 sys.dont_write_bytecode = True
 
-if sys.stdout and hasattr(sys.stdout, "reconfigure"):
-    sys.stdout.reconfigure(encoding="utf-8")
-
 try:
     from PIL import Image, ImageDraw
 
@@ -129,6 +126,16 @@ if sys.platform == "win32":
         shcore = ctypes.windll.shcore
     except OSError:
         shcore = None
+    try:
+        winmm = ctypes.windll.winmm
+        winmm.timeBeginPeriod.argtypes = [wt.UINT]
+        winmm.timeBeginPeriod.restype = wt.UINT
+        winmm.timeEndPeriod.argtypes = [wt.UINT]
+        winmm.timeEndPeriod.restype = wt.UINT
+    except OSError:
+        winmm = None
+    user32.mouse_event.argtypes = [wt.DWORD, wt.DWORD, wt.DWORD, wt.DWORD, ctypes.c_size_t]
+    user32.mouse_event.restype = None
     ole32.CoInitialize.argtypes = [ctypes.c_void_p]
     ole32.CoInitialize.restype = ctypes.c_long
     ole32.CoUninitialize.argtypes = []
@@ -952,13 +959,14 @@ def ghost_click(
 
     cls_name = _get_class_name(target_hwnd).lower()
     method_used = ""
+    dispatched_ok = True
     if btn_norm == "left" and not double and use_uia and ("button" in cls_name or not explicit_xy):
         if not async_post:
             uia_method = _try_uia_invoke(target_hwnd)
             if uia_method:
                 method_used = uia_method
         if not method_used and "button" in cls_name:
-            _send_msg(target_hwnd, BM_CLICK, 0, 0, async_post=async_post)
+            dispatched_ok = _send_msg(target_hwnd, BM_CLICK, 0, 0, async_post=async_post)
             method_used = "UIA_Invoke_BM_CLICK"
 
     if not method_used:
@@ -985,18 +993,20 @@ def ghost_click(
                 MK_MBUTTON,
             )
 
-        _send_msg(target_hwnd, WM_MOUSEMOVE, 0, lparam, async_post=async_post)
-        _send_msg(target_hwnd, down_msg, mk, lparam, async_post=async_post)
-        _send_msg(target_hwnd, up_msg, 0, lparam, async_post=async_post)
+        ok1 = _send_msg(target_hwnd, WM_MOUSEMOVE, 0, lparam, async_post=async_post)
+        ok2 = _send_msg(target_hwnd, down_msg, mk, lparam, async_post=async_post)
+        ok3 = _send_msg(target_hwnd, up_msg, 0, lparam, async_post=async_post)
+        dispatched_ok = bool(ok1 and ok2 and ok3)
         if double:
-            _send_msg(target_hwnd, dbl_msg, mk, lparam, async_post=async_post)
-            _send_msg(target_hwnd, up_msg, 0, lparam, async_post=async_post)
+            ok4 = _send_msg(target_hwnd, dbl_msg, mk, lparam, async_post=async_post)
+            ok5 = _send_msg(target_hwnd, up_msg, 0, lparam, async_post=async_post)
+            dispatched_ok = bool(dispatched_ok and ok4 and ok5)
         method_used = f"Win32_WM_{btn_norm.upper()}BUTTON{'DBLCLK' if double else 'CLICK'}"
 
     pt_after = get_physical_cursor_pos()
     return {
-        "ok": True,
-        "status": "OK",
+        "ok": dispatched_ok,
+        "status": "OK" if dispatched_ok else "DISPATCH_FAILED_OR_UIPI_BLOCKED",
         "hwnd": int(hwnd),
         "target_hwnd": int(target_hwnd),
         "class_name": _get_class_name(target_hwnd),
@@ -1029,11 +1039,15 @@ def ghost_type(
             "latency_ms": round((time.perf_counter() - t0) * 1000.0, 3),
         }
 
+    cls_lower = _get_class_name(hwnd).lower()
+    is_child_win = bool(user32.GetWindowLongW(hwnd, GWL_STYLE) & 0x40000000)
+    is_edit_like = is_child_win and any(k in cls_lower for k in ("edit", "richedit", "scintilla", "combobox"))
     method_used = ""
+    dispatched_ok = True
     if clear_first and use_uia:
         if not async_post and _try_uia_set_value(hwnd, text):
             method_used = "UIA_ValuePattern_SetValue"
-        else:
+        elif is_edit_like:
             val_buf = ctypes.create_unicode_buffer(text)
             res_out = ctypes.c_size_t(0)
             ok = user32.SendMessageTimeoutW(
@@ -1050,29 +1064,34 @@ def ghost_type(
 
     if not method_used:
         res_out = ctypes.c_size_t(0)
-        if clear_first:
+        if clear_first and is_edit_like:
             empty_buf = ctypes.create_unicode_buffer("")
-            user32.SendMessageTimeoutW(
-                hwnd,
-                WM_SETTEXT,
-                0,
-                ctypes.addressof(empty_buf),
-                SMTO_ABORTIFHUNG,
-                500,
-                ctypes.byref(res_out),
+            dispatched_ok = bool(
+                user32.SendMessageTimeoutW(
+                    hwnd,
+                    WM_SETTEXT,
+                    0,
+                    ctypes.addressof(empty_buf),
+                    SMTO_ABORTIFHUNG,
+                    500,
+                    ctypes.byref(res_out),
+                )
             )
-        else:
-            user32.SendMessageTimeoutW(
-                hwnd, EM_SETSEL, 0xFFFF, 0xFFFF, SMTO_ABORTIFHUNG, 500, ctypes.byref(res_out)
+        elif not clear_first and is_edit_like:
+            dispatched_ok = bool(
+                user32.SendMessageTimeoutW(
+                    hwnd, EM_SETSEL, 0xFFFF, 0xFFFF, SMTO_ABORTIFHUNG, 500, ctypes.byref(res_out)
+                )
             )
         for ch in text:
-            _send_msg(hwnd, WM_CHAR, ord(ch), 0, async_post=async_post)
-        method_used = "Win32_WM_CHAR_Cleared" if clear_first else "Win32_WM_CHAR"
+            if not _send_msg(hwnd, WM_CHAR, ord(ch), 0, async_post=async_post):
+                dispatched_ok = False
+        method_used = "Win32_WM_CHAR_Cleared" if (clear_first and is_edit_like) else "Win32_WM_CHAR"
 
     pt_after = get_physical_cursor_pos()
     return {
-        "ok": True,
-        "status": "OK",
+        "ok": dispatched_ok,
+        "status": "OK" if dispatched_ok else "DISPATCH_FAILED_OR_UIPI_BLOCKED",
         "hwnd": int(hwnd),
         "method": method_used,
         "chars_sent": len(text),
@@ -1105,11 +1124,11 @@ def ghost_scroll(
     lparam = pack_lparam(int(screen_pt.x), int(screen_pt.y))
     wparam = (int(delta) & 0xFFFF) << 16
     msg = WM_MOUSEHWHEEL if horizontal else WM_MOUSEWHEEL
-    _send_msg(hwnd, msg, wparam, lparam, async_post=async_post)
+    dispatched_ok = _send_msg(hwnd, msg, wparam, lparam, async_post=async_post)
     pt_after = get_physical_cursor_pos()
     return {
-        "ok": True,
-        "status": "OK",
+        "ok": dispatched_ok,
+        "status": "OK" if dispatched_ok else "DISPATCH_FAILED_OR_UIPI_BLOCKED",
         "hwnd": int(hwnd),
         "method": "Win32_WM_MOUSEHWHEEL" if horizontal else "Win32_WM_MOUSEWHEEL",
         "delta": int(delta),
@@ -1149,11 +1168,11 @@ def ghost_window_cmd(
             "physical_cursor_delta_px": [0, 0],
             "latency_ms": round((time.perf_counter() - t0) * 1000.0, 3),
         }
-    _send_msg(hwnd, WM_SYSCOMMAND, sc_map[act_norm], 0, async_post=async_post)
+    dispatched_ok = _send_msg(hwnd, WM_SYSCOMMAND, sc_map[act_norm], 0, async_post=async_post)
     pt_after = get_physical_cursor_pos()
     return {
-        "ok": True,
-        "status": "OK",
+        "ok": dispatched_ok,
+        "status": "OK" if dispatched_ok else "DISPATCH_FAILED_OR_UIPI_BLOCKED",
         "hwnd": int(hwnd),
         "action": act_norm,
         "method": f"Win32_WM_SYSCOMMAND_{act_norm.upper()}",
@@ -1558,6 +1577,7 @@ def physical_move_with_reflex(
     simulated_interrupt_at_step: Optional[int] = None,
     simulated_interrupt_delta: Tuple[int, int] = (24, 24),
     start_xy: Optional[Tuple[int, int]] = None,
+    button_held: bool = False,
 ) -> Dict[str, Any]:
     t0 = time.perf_counter()
     sx, sy = start_xy if start_xy is not None else get_physical_cursor_pos()
@@ -1600,80 +1620,94 @@ def physical_move_with_reflex(
     last_cmd_x, last_cmd_y = sx, sy
     test_x = sx if (sx != 0 or sy != 0) else 16
     test_y = sy if (sx != 0 or sy != 0) else 16
-    if sys.platform == "win32":
-        user32.SetCursorPos(test_x, test_y)
-    probe_x, probe_y = get_physical_cursor_pos()
-    hw_writable = abs(probe_x - test_x) <= tol and abs(probe_y - test_y) <= tol
-    if hw_writable and sys.platform == "win32" and (test_x != sx or test_y != sy):
-        user32.SetCursorPos(sx, sy)
-        probe_x, probe_y = get_physical_cursor_pos()
-
-    for step_idx in range(1, total_steps + 1):
-        t_step = time.perf_counter()
-        raw_x, raw_y = get_physical_cursor_pos()
-        if (
-            corner_failsafe
-            and hw_writable
-            and (last_cmd_x != fx or last_cmd_y != fy)
-            and raw_x == fx
-            and raw_y == fy
-        ):
-            react_ms = (time.perf_counter() - t_step) * 1000.0
-            return {
-                "ok": False,
-                "completed": False,
-                "yielded": True,
-                "reason": "emergency_corner_failsafe",
-                "steps_executed": step_idx - 1,
-                "total_steps": total_steps,
-                "displacement_px": round(math.hypot(last_cmd_x - sx, last_cmd_y - sy), 3),
-                "reaction_latency_ms": round(react_ms, 3),
-                "start_xy": [sx, sy],
-                "final_xy": [raw_x, raw_y],
-            }
-        if hw_writable:
-            cur_x, cur_y = raw_x, raw_y
-        else:
-            cur_x = last_cmd_x + (raw_x - probe_x)
-            cur_y = last_cmd_y + (raw_y - probe_y)
-
-        if simulated_interrupt_at_step is not None and step_idx >= int(simulated_interrupt_at_step):
-            cur_x = last_cmd_x + int(simulated_interrupt_delta[0])
-            cur_y = last_cmd_y + int(simulated_interrupt_delta[1])
-
-        human_delta = max(abs(cur_x - last_cmd_x), abs(cur_y - last_cmd_y))
-        if human_delta > tol:
-            react_ms = (time.perf_counter() - t_step) * 1000.0
-            return {
-                "ok": True,
-                "completed": False,
-                "yielded": True,
-                "reason": "human_reflex_interrupt",
-                "human_delta_px": int(human_delta),
-                "tolerance_px": tol,
-                "steps_executed": step_idx - 1,
-                "total_steps": total_steps,
-                "displacement_px": round(math.hypot(last_cmd_x - sx, last_cmd_y - sy), 3),
-                "reaction_latency_ms": round(react_ms, 3),
-                "start_xy": [sx, sy],
-                "final_xy": [cur_x, cur_y],
-            }
-
-        alpha = step_idx / float(total_steps)
-        smooth = alpha * alpha * (3.0 - 2.0 * alpha)
-        next_x = int(round(sx + dx * smooth))
-        next_y = int(round(sy + dy * smooth))
+    if not button_held:
         if sys.platform == "win32":
-            user32.SetCursorPos(next_x, next_y)
-        last_cmd_x, last_cmd_y = next_x, next_y
-        if step_idx < total_steps:
-            time.sleep(step_dt_ms / 1000.0)
+            user32.SetCursorPos(test_x, test_y)
+        probe_x, probe_y = get_physical_cursor_pos()
+        hw_writable = abs(probe_x - test_x) <= tol and abs(probe_y - test_y) <= tol
+        if hw_writable and sys.platform == "win32" and (test_x != sx or test_y != sy):
+            user32.SetCursorPos(sx, sy)
+            probe_x, probe_y = get_physical_cursor_pos()
+    else:
+        probe_x, probe_y = get_physical_cursor_pos()
+        hw_writable = abs(probe_x - sx) <= tol and abs(probe_y - sy) <= tol
+
+    timer_boosted = False
+    t_prev_cmd = time.perf_counter()
+    try:
+        timer_boosted = bool(sys.platform == "win32" and winmm is not None and winmm.timeBeginPeriod(1) == 0)
+        for step_idx in range(1, total_steps + 1):
+            raw_x, raw_y = get_physical_cursor_pos()
+            if (
+                corner_failsafe
+                and hw_writable
+                and (last_cmd_x != fx or last_cmd_y != fy)
+                and raw_x == fx
+                and raw_y == fy
+            ):
+                react_ms = (time.perf_counter() - t_prev_cmd) * 1000.0
+                return {
+                    "ok": False,
+                    "completed": False,
+                    "yielded": True,
+                    "reason": "emergency_corner_failsafe",
+                    "hw_cursor_writable": hw_writable,
+                    "steps_executed": step_idx - 1,
+                    "total_steps": total_steps,
+                    "displacement_px": round(math.hypot(last_cmd_x - sx, last_cmd_y - sy), 3),
+                    "reaction_latency_ms": round(react_ms, 3),
+                    "start_xy": [sx, sy],
+                    "final_xy": [raw_x, raw_y],
+                }
+            if hw_writable:
+                cur_x, cur_y = raw_x, raw_y
+            else:
+                cur_x = last_cmd_x + (raw_x - probe_x)
+                cur_y = last_cmd_y + (raw_y - probe_y)
+
+            if simulated_interrupt_at_step is not None and step_idx >= int(simulated_interrupt_at_step):
+                cur_x = last_cmd_x + int(simulated_interrupt_delta[0])
+                cur_y = last_cmd_y + int(simulated_interrupt_delta[1])
+
+            human_delta = max(abs(cur_x - last_cmd_x), abs(cur_y - last_cmd_y))
+            if human_delta > tol:
+                react_ms = (time.perf_counter() - t_prev_cmd) * 1000.0
+                return {
+                    "ok": True,
+                    "completed": False,
+                    "yielded": True,
+                    "reason": "human_reflex_interrupt",
+                    "hw_cursor_writable": hw_writable,
+                    "human_delta_px": int(human_delta),
+                    "tolerance_px": tol,
+                    "steps_executed": step_idx - 1,
+                    "total_steps": total_steps,
+                    "displacement_px": round(math.hypot(last_cmd_x - sx, last_cmd_y - sy), 3),
+                    "reaction_latency_ms": round(react_ms, 3),
+                    "start_xy": [sx, sy],
+                    "final_xy": [cur_x, cur_y],
+                }
+
+            alpha = step_idx / float(total_steps)
+            smooth = alpha * alpha * (3.0 - 2.0 * alpha)
+            next_x = int(round(sx + dx * smooth))
+            next_y = int(round(sy + dy * smooth))
+            if sys.platform == "win32":
+                user32.SetCursorPos(next_x, next_y)
+            last_cmd_x, last_cmd_y = next_x, next_y
+            t_prev_cmd = time.perf_counter()
+            if step_idx < total_steps:
+                time.sleep(step_dt_ms / 1000.0)
+    finally:
+        if timer_boosted and winmm is not None:
+            winmm.timeEndPeriod(1)
 
     return {
         "ok": True,
         "completed": True,
         "yielded": False,
         "reason": "completed",
+        "hw_cursor_writable": hw_writable,
         "steps_executed": total_steps,
         "total_steps": total_steps,
         "displacement_px": round(math.hypot(tx - sx, ty - sy), 3),
@@ -1681,6 +1715,71 @@ def physical_move_with_reflex(
         "start_xy": [sx, sy],
         "final_xy": [tx, ty],
     }
+
+
+def physical_drag_with_reflex(
+    start_x: int,
+    start_y: int,
+    end_x: int,
+    end_y: int,
+    button: str = "left",
+    duration_ms: float = 80.0,
+    step_ms: float = 2.0,
+    tolerance_px: int = 4,
+    corner_failsafe: bool = True,
+    failsafe_xy: Tuple[int, int] = (0, 0),
+    simulated_interrupt_at_step: Optional[int] = None,
+) -> Dict[str, Any]:
+    sx, sy = int(start_x), int(start_y)
+    ex, ey = int(end_x), int(end_y)
+    fx, fy = int(failsafe_xy[0]), int(failsafe_xy[1])
+    btn_norm = button.lower().strip()
+    if btn_norm == "right":
+        down_flag, up_flag = 0x0008, 0x0010
+    elif btn_norm == "middle":
+        down_flag, up_flag = 0x0020, 0x0040
+    else:
+        btn_norm = "left"
+        down_flag, up_flag = 0x0002, 0x0004
+
+    if (corner_failsafe and ((sx == fx and sy == fy) or (ex == fx and ey == fy))) or (sx == ex and sy == ey):
+        res = physical_move_with_reflex(
+            target_x=ex,
+            target_y=ey,
+            duration_ms=duration_ms,
+            step_ms=step_ms,
+            tolerance_px=tolerance_px,
+            corner_failsafe=corner_failsafe,
+            failsafe_xy=failsafe_xy,
+            simulated_interrupt_at_step=simulated_interrupt_at_step,
+            start_xy=(sx, sy),
+        )
+        res["drag_button"] = btn_norm
+        res["button_released_safely"] = True
+        return res
+
+    if sys.platform == "win32":
+        user32.SetCursorPos(sx, sy)
+        user32.mouse_event(down_flag, 0, 0, 0, 0)
+    try:
+        res = physical_move_with_reflex(
+            target_x=ex,
+            target_y=ey,
+            duration_ms=duration_ms,
+            step_ms=step_ms,
+            tolerance_px=tolerance_px,
+            corner_failsafe=corner_failsafe,
+            failsafe_xy=failsafe_xy,
+            simulated_interrupt_at_step=simulated_interrupt_at_step,
+            start_xy=(sx, sy),
+            button_held=True,
+        )
+        res["drag_button"] = btn_norm
+        res["button_released_safely"] = True
+        return res
+    finally:
+        if sys.platform == "win32":
+            user32.mouse_event(up_flag, 0, 0, 0, 0)
 
 
 def run_self_test() -> Dict[str, Any]:
@@ -1823,11 +1922,22 @@ def build_parser() -> argparse.ArgumentParser:
     p_ref.add_argument("--duration-ms", type=float, default=60.0)
     p_ref.add_argument("--tolerance-px", type=int, default=4)
 
+    p_drag = sub.add_parser("reflex-drag", help="Drag physical mouse (left|right|middle) with < 10 ms Reflex Yield")
+    p_drag.add_argument("--start-x", type=int, required=True, help="Start screen X")
+    p_drag.add_argument("--start-y", type=int, required=True, help="Start screen Y")
+    p_drag.add_argument("--end-x", type=int, required=True, help="End screen X")
+    p_drag.add_argument("--end-y", type=int, required=True, help="End screen Y")
+    p_drag.add_argument("--button", choices=["left", "right", "middle"], default="left")
+    p_drag.add_argument("--duration-ms", type=float, default=80.0)
+    p_drag.add_argument("--tolerance-px", type=int, default=4)
+
     sub.add_parser("self-test", help="Run bidirectional counter-anchor (A_pos & A_neg) self-test")
     return parser
 
 
 def main(argv: Optional[List[str]] = None) -> int:
+    if sys.stdout and hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")
     parser = build_parser()
     args = parser.parse_args(argv)
 
@@ -1874,6 +1984,16 @@ def main(argv: Optional[List[str]] = None) -> int:
         res = physical_move_with_reflex(
             target_x=args.x,
             target_y=args.y,
+            duration_ms=args.duration_ms,
+            tolerance_px=args.tolerance_px,
+        )
+    elif args.command == "reflex-drag":
+        res = physical_drag_with_reflex(
+            start_x=args.start_x,
+            start_y=args.start_y,
+            end_x=args.end_x,
+            end_y=args.end_y,
+            button=args.button,
             duration_ms=args.duration_ms,
             tolerance_px=args.tolerance_px,
         )

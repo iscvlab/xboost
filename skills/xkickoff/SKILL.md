@@ -57,7 +57,7 @@ Before formulating the next session's work, verify that the current conversation
 1. Check `git status --short` (or recent file edits) to identify modified, untracked, or staged files.
 2. Verify that active documentation accurately reflects the latest decisions made in this session (and check for any forked duplicate `RESEARCH_*.md` files in `docs/`).
 3. If documents were edited or quantitative metrics/schemas were recalculated, confirm that [`/xsync`](../xsync/SKILL.md) (or [`/xlearn`](../xlearn/SKILL.md) for Playbook updates) verification has been completed (and if [`/xobsidian`](../xobsidian/SKILL.md) was used in the session—or if `<artifactDir>/scratch/xboost_state.md` lists any `DIRTY_IN_SESSION` vault notes—confirm those notes are synced and pass `BROKEN=0, ORPHANS=0, DUP_NEIGHBOR_GROUPS=0`).
-4. *Sync Guard*: If uncommitted or unsynced state exists, advise the user or sync it before finalizing handoff.
+4. *Sync Guard (Strictly Read-Only)*: Advise the user if uncommitted or unsynced state exists (e.g., recommend running [`/xsync`](../xsync/SKILL.md))—**never edit workspace files inside `/xkickoff`**.
 
 ---
 
@@ -92,12 +92,13 @@ Select the exact `/x...` slash command pipeline for the bottom of the Kickoff Pr
 | Next Session Task Archetype | Recommended Command Line to Generate |
 | :--- | :--- |
 | **Standard Build / Debug / Solver / UI** *(Target files already pinned)* | [`/xbrief`](../xbrief/SKILL.md) `"[2-3 Word Title]"` [`/xboost`](../xboost/SKILL.md) `/goal` |
-| **Architecture & Design Decision First** *(Needs inline grilling plan)* | [`/xbrief`](../xbrief/SKILL.md) `"[2-3 Word Title]"` [`/xplan`](../xplan/SKILL.md) |
+| **Architecture & Design Decision First** *(Needs architecture & decision plan)* | [`/xbrief`](../xbrief/SKILL.md) `"[2-3 Word Title]"` [`/xplan`](../xplan/SKILL.md) |
 | **Primary-Source API / Formula / DB Lookup → Implementation** | [`/xbrief`](../xbrief/SKILL.md) `"[2-3 Word Title]"` [`/xdeep-research`](../xdeep-research/SKILL.md) [`/xboost`](../xboost/SKILL.md) `/goal` |
 | **Multi-File Doc Sync / Semantic Conflict Audit** | [`/xbrief`](../xbrief/SKILL.md) `"[2-3 Word Title]"` [`/xsync`](../xsync/SKILL.md) [`/xlaya`](../xlaya/SKILL.md) |
 | **Post-Session Compound Learning / Playbook Ratchet** | [`/xbrief`](../xbrief/SKILL.md) `"[2-3 Word Title]"` [`/xlearn`](../xlearn/SKILL.md) [`/xlaya`](../xlaya/SKILL.md) |
 | **Large Unpinned Corpus / Deep Research / Dataset Triage** | [`/xdeep-research`](../xdeep-research/SKILL.md) [`/xlaya`](../xlaya/SKILL.md) `"[2-3 Word Title]"` [`/xboost`](../xboost/SKILL.md) `/goal` *(or `/xbrief /xlaya`)* |
 | **Elastic Cognitive Swarm / Orthogonal K-Vector Tournament / Evolutionary Ratchet Loop** | Append [`/xultra`](../xultra/SKILL.md) (e.g., `/xbrief "[2-3 Word Title]" /xboost /xultra /goal` or `/xdeep-research /xboost /xultra /goal`) |
+| **Collaborative Multi-Area Build / Parallel Workstreams** *(Peer handoffs & isolated workspaces)* | Lead with `/swarm` (e.g., `/swarm /xbrief "[2-3 Word Title]" /xboost /xultra /goal`) |
 | **Any Task Reading or Ratcheting Second Brain Knowledge** | Append [`/xobsidian`](../xobsidian/SKILL.md) (e.g., `/xbrief "[2-3 Word Title]" /xboost /xobsidian /goal`) |
 
 #### B. Sidebar Title Rule (`2–3 Short Words, ≤ 22 Chars`) & 5-Part Kickoff Prompt Architecture
@@ -117,17 +118,16 @@ Generate a self-contained, copy-pasteable prompt block formatted inside a fenced
 ## Role & Operating Protocol
 Operate as a Principal [Domain / Systems] Architect & Lead Engineer.
 - Language Mode: [Primary Language or Bilingual Mode] (Maintain throughout this entire chat, zero language drift).
-- Chat Panel Cleanliness: Strictly NO Mermaid blocks or LaTeX math ($) inside the agent chat bubble (use clean GFM tables/bullets in chat). Mermaid diagrams are supported in .md files and artifacts only.
-- Formatting Standards: Native Unicode symbols only (→, •, ✓, ², etc.), GFM tables with outer boundary pipes.
+- Formatting & Visuals: Match host rendering surface (Mermaid/KaTeX/GFM tables where supported; plain GFM/Unicode on CLI).
 
 ## Scope & Target Files
 - `[Primary File]` (Active document or module to edit or review)
 - `[Reference Spec]` (SSOT / Master Roadmap)
 
 ## Locked Invariants & Session Decisions (DO NOT RE-ARGUE OR DRIFT)
-1. [Locked Architecture, Schema & Cardinality Invariants: exact structural counts, API/UI/module contracts, or extensive partition conservation totals where applicable]
-2. [Locked Domain & Boundary Guardrails: frozen/deferred zones, styling/design tokens, or mathematical/solver bounds (UL-01..UL-07) where applicable]
-3. [Locked Verification & Regression Ratchets: live entrypoint verification commands and pinned regression assertions (UL-08) that the next session must keep 100% Green]
+1. [Locked Architecture, Schema & Cardinality Invariants: exact structural counts, API/UI/module contracts, or conservation totals where applicable]
+2. [Locked Domain & Boundary Guardrails: frozen/deferred zones, design tokens, or mathematical/solver bounds where applicable]
+3. [Locked Verification & Regression Ratchets: live entrypoint verification commands and pinned regression assertions that the next session must keep 100% Green]
 
 ## Immediate Next Task
 [Detailed, actionable instructions for what the agent should accomplish first in this new session].

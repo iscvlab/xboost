@@ -13,8 +13,6 @@ from pathlib import Path
 from typing import Dict, List, Set, Tuple
 
 sys.dont_write_bytecode = True
-if sys.stdout and hasattr(sys.stdout, "reconfigure"):
-    sys.stdout.reconfigure(encoding="utf-8")
 
 KNOWN_QT_SCOPED_ENUMS: Dict[str, Dict[str, Set[str]]] = {
     "Qt": {
@@ -392,6 +390,8 @@ def audit_directory_for_qt6(
 
 
 def main():
+    if sys.stdout and hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")
     import argparse
     parser = argparse.ArgumentParser(
         description="Deterministic Qt6 / QGIS 4 Forward-Compatibility Checker (/xpublish --platform qgis)"

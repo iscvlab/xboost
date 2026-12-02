@@ -1,99 +1,102 @@
-# XBoost Cross-Workspace Compound Learning & Pattern Playbook (`L1` Router Hub `v3.6.0`)
+# XBoost Cross-Workspace Compound Learning & Pattern Playbook (`L1` Router Hub `v3.6.0` — Public-Safe Edition)
 
-> **Scope**: Canonical **L1 Router Hub** of the **4-Tier [XBoost (`iscvlab/xboost`)](https://github.com/iscvlab/xboost) (`v3.6.0`) Compound Learning Cascade** (`15` `/x*` Skills). SSOT at `COMPOUND_LEARNING_PLAYBOOK.md` == `agent-skills/docs/COMPOUND_LEARNING_PLAYBOOK.md` (`~15.0 KB` LF), dispatching into **`4` `L2` Domain Shards** (`playbooks/*.md` == `docs/playbooks/*.md`, `< 35 KB` LF each): **`24` `PAT-*/OPT-*` across `21` Prefix Families**, **`13` `FALS-01..13`**, **`7` `GOV-01..07`**, and **`26` PRs + `1` Hold (`11 MERGED`, `6 OPEN`)**.
-> **Lifecycle**: Loaded in **Stage 1** (`/xbrief` `L1` Pass A → selective `L2` Pass B via dispatch or `/xlaya`) and ratcheted in **Stage 4** (`/xlearn` × `/xsync --federated`).
-> **Cascade SSOTs**: `CAREER_PORTFOLIO.md` • `PR_PLAN.md` • **2A**: `ISCV-Workspace/docs/OSS_CONTRIBUTION_AND_DEEP_SCAN_PROTOCOL.md` • **2B**: `PLANT_STUDIO_PROTOCOL.md` • **2C**: `TRADING_AND_EVOLUTION_PROTOCOL.md` • **2D+3A–3C**: `ENVIRONMENTAL_PHYSICS_PROTOCOL.md` • **2E**: `CANOPYGIS_EVOLUTION_AND_BENCHMARK_PROTOCOL.md` • **2F**: `XLAYA_AND_SWE_AGENT_EVOLUTION_PROTOCOL.md` • **2G**: `simulation_protocol.md` • **Vault**: `napattan-vault/00 Napattan Index.md`
+> **Scope**: **Public-Safe `L1` Router Hub** of the **4-Tier [XBoost (`iscvlab/xboost`)](https://github.com/iscvlab/xboost) (`v3.6.0`) Elastic Recursive Cascade** (`15` `/x*` Skills). Dispatches cleanly into **`4` `L2` Domain Shards** (`docs/playbooks/PLAYBOOK_1A..1D_*.md`, `< 35,000 B` UTF-8 LF): **`28` `PAT-*/OPT-*` / `21` Families**, **`20` `FALS-01..20`**, **`8` `GOV-01..08`**, and **`26` Upstream PRs + `1` Hold (`12 MERGED` [11 net active; `CLIMADA#1350` reverted → `#1358`], `5 OPEN`, `1 Hold`, `9 Closed`)**.  
+> **Lifecycle**: **Stage 1** (`/xbrief` `L1`→`L2` or `/xlaya`) → **Stage 4** (`/xlearn` × `/xsync --federated`) • Optional opt-in Second Brain (`/xobsidian`).
 
 ---
 
-## 1. The 4-Tier XBoost Compound Learning Bridge Cascade (`Tier 0 → Tier 1 L1+L2 → Tier 2 → Tier 3`)
+## 1. The 4-Tier XBoost Elastic Recursive Cascade (`Tier 0 → Tier 1 L1+L2 → Tier 2 → Tier 3`)
 
 ```mermaid
 %%{init: {'theme': 'neutral'}}%%
 flowchart TD
-    subgraph Canvas [" "]
-        W1["1. Up-Tree Discovery (/xbrief L1->L2 + /xdeep-research + /xlaya)"]
-        W2["2. First-Principles Audit (/xboost UL-01..UL-08)"]
-        W3["3. Parallel Patch & Blind Critic (/xultra Maker != Checker)"]
-        W4["4. Pre-Flight & Governance Gate (/xpublish platform: pr)"]
-        G1{"5. Empirical & Falsification Gate (/xlearn)?"}
-        T0["Tier 0: Universal Laws (UL-01..UL-08, G1..G5, Axis 1..4 in deep_audit_protocol.md)"]
-        T1["Tier 1 L1 Hub -> 4 L2 Shards: 24 PAT-*/OPT-* (1A-1C) + FALS-01..13 & GOV-01..07 (1D)"]
-        T2A["Tier 2A (Playbook 2 — OSS): ISCV-Workspace/docs/OSS_CONTRIBUTION_AND_DEEP_SCAN_PROTOCOL.md"]
-        T2B["Tier 2B (Playbook 3 — Plant 3D): Grasshopper/.../plant_studio/PLANT_STUDIO_PROTOCOL.md"]
-        T2C["Tier 2C (Playbook 4 — Quant): Trading-Workspace/docs/TRADING_AND_EVOLUTION_PROTOCOL.md"]
-        T2D["Tier 2D (Playbook 5 — EnvSim): ISCV-Workspace/environmental-simulation/ENVIRONMENTAL_PHYSICS_PROTOCOL.md"]
-        T2E["Tier 2E (Playbook 6 — CanopyGIS): OpenSource-Packages/CanopyGIS/docs/CANOPYGIS_EVOLUTION_AND_BENCHMARK_PROTOCOL.md"]
-        T2F["Tier 2F (Playbook 7 — XLaya & SWE): ISCV-Workspace/docs/XLAYA_AND_SWE_AGENT_EVOLUTION_PROTOCOL.md"]
-        T2G["Tier 2G (Playbook 8 — SAE-LIM 9D): Grasshopper/simulation-workspace/simulation_protocol.md"]
-        T3["Tier 3A/3B/3C: 3A Wind LBM • 3B Acoustics ISO 9613-2 • 3C Solar/SVF Raycaster"]
-        VLT[("2-Hop Obsidian Vault (napattan-vault/*.md via /xobsidian)")]
+  subgraph Canvas [" "]
+    W1["1. Discovery (/xbrief L1->L2 + /xdeep-research + /xlaya)"]
+    W2["2. First-Principles Audit (/xboost UL-01..UL-08)"]
+    W3["3. Parallel Patch & Critic (/xultra Maker != Checker)"]
+    W4["4. Pre-Flight Gate (/xpublish platform: pr)"]
+    G1{"5. Empirical Gate (/xlearn)?"}
+    T0["Tier 0: Universal Laws (deep_audit_protocol.md + universal_law_gates.md)"]
+    T1["Tier 1 L1 -> 4 L2 Shards: 28 PAT/OPT (1A-1C) + FALS-01..20 & GOV-01..08 (1D)"]
+    T2A["2A: OSS & Ledger"]
+    T2B["2B: Botanical & 3D"]
+    T2C["2C: Quant & MOO"]
+    T2D["2D: EnvSim Core"]
+    T2E["2E: CanopyGIS CV"]
+    T2F["2F: XLaya & SWE"]
+    T2G["2G: Parametric CAD"]
+    T3["Tier 3A Wind • 3B Acoustics • 3C Solar"]
+    VLT[("Optional Obsidian Vault (/xobsidian)")]
 
-        W1 --> W2 --> W3 --> W4 --> G1
-        G1 -->|"No (FALS-* Mirage)"| T1
-        G1 -->|"Yes (Universal Law)"| T0
-        G1 -->|"Yes (Cross-Domain)"| T1
-        T0 --> T1 --> T2A & T2B & T2C & T2D & T2E & T2F & T2G
-        T2D --> T3
-        T2A & T2B & T2C & T2E & T2F & T2G & T3 --> VLT
-        VLT -.->|"Prior-Art Feed (Turn t+1)"| W1
-    end
-    classDef default fill:#ffffff,stroke:#000000,color:#000000,stroke-width:1px
-    style Canvas fill:#ffffff,stroke:#000000,stroke-width:1px,color:#000000
+    W1 --> W2 --> W3 --> W4 --> G1
+    G1 -->|"No (FALS-*)"| T1
+    G1 -->|"Yes (Universal)"| T0
+    G1 -->|"Yes (Domain)"| T1
+    T0 --> T1 --> T2A & T2B & T2C & T2D & T2E & T2F & T2G
+    T2D --> T3
+    T2A & T2B & T2C & T2E & T2F & T2G & T3 --> VLT
+    VLT -.->|"Prior-Art Feed"| W1
+  end
+  classDef default fill:#ffffff,stroke:#000000,color:#000000,stroke-width:1px
+  style Canvas fill:#ffffff,stroke:#000000,stroke-width:1px,color:#000000
 ```
 
-| Cascade Tier | Target SSOT Files & Scope | Governance | Role in `/xlearn × /xlaya × /xobsidian` Loop |
+| Tier | Canonical Scope (Public-Safe Edition) | Gov | Role & Core Live Gate |
 | :--- | :--- | :---: | :--- |
-| **Tier 0 — Universal Laws** | [`deep_audit_protocol.md`](https://github.com/iscvlab/xboost/blob/main/skills/xboost/references/deep_audit_protocol.md) (`UL-01..UL-08`, `G1..G5`, `Axis 1..4`) & `skills/*/SKILL.md` in [`iscvlab/xboost`](https://github.com/iscvlab/xboost) (`v3.6.0`) | **Tier B — Report-First** | `/xlearn` 5-Gate Sieve + Wave 2A Critic before editing; blocks domain leakage. |
-| **Tier 1 — Core Hub (`L1`) + Shards (`L2`)** | `COMPOUND_LEARNING_PLAYBOOK.md` == `docs/COMPOUND_LEARNING_PLAYBOOK.md` (`L1`) → `playbooks/PLAYBOOK_1A..1D_*.md` (`24 PAT-*/OPT-*`, `21` families, `FALS-01..13`, `GOV-01..07`) | **Tier A — Autonomous** | Compact `L1` switchboard + `< 35 KB` LF `L2` shards preventing read truncation. |
-| **Tier 2A — Playbook 2 (OSS)** | `ISCV-Workspace/docs/OSS_CONTRIBUTION_AND_DEEP_SCAN_PROTOCOL.md` + `PR_PLAN.md` | **Docs: Tier A • PR: Tier B** | 8-Phase OSS lifecycle (`Phases 0–7`), `Track 2A/2B/2C`, `GOV-01..07`, 26-PR + 1-Hold ledger. |
-| **Tier 2B — Playbook 3 (Plant 3D)** | `Grasshopper/simulation-workspace/plant_studio/PLANT_STUDIO_PROTOCOL.md` | **Tier A — Autonomous** | `SAE-PlantStudio V3.5/V4.0` (`19/19`, `9/9` & `10/10` `ont_verify.py`), `21,850 × 103` SSOT, [`WestFall_Allometries`](https://github.com/weecology/WestFall_Allometries), **6-Tier ACM & `ISCVBOT1`**. |
-| **Tier 2C — Playbook 4 (Quant)** | `Trading-Workspace/docs/TRADING_AND_EVOLUTION_PROTOCOL.md` | **Tier A — Autonomous** | Cockpits (`8765..8767`), 4-Desk Swarm, `CHEAT-01..08`, `GATE-01..07`, Phase 5.5 (`#17150` Gens, `31/31` pytest) + Wallacei `NSGA-II` Phase 6. |
-| **Tier 2D & 3A–3C — Playbook 5 (`Iscv.EnvSim`)** | `ISCV-Workspace/environmental-simulation/ENVIRONMENTAL_PHYSICS_PROTOCOL.md` + `docs/solvers/PLAYBOOK_3A..3C_*.md` | **Tier A — Autonomous** | Shared 3D/BVH/Voxel/Canopy core (`2D`) → **3A (`Wind LBM`)**, **3B (`Acoustics ISO 9613-2`)**, **3C (`Solar/SVF`)** (`AIJ`, `ISO 17534-3`, `CIE 171`). |
-| **Tier 2E — Playbook 6 (`CanopyGIS`)** | `OpenSource-Packages/CanopyGIS/docs/CANOPYGIS_EVOLUTION_AND_BENCHMARK_PROTOCOL.md` *(SSOT)* | **Tier A — Autonomous** | **`CanopyGIS v1.8.1 LIVE`** (`1209cf2`, `weecology/MillionTrees#184` `268d20f`: OOD `F1=0.744 / MAP=0.936 / AP40=0.439 / AP60=0.350`, WD `0.604 / 0.882`, `Complete-59 0.627`, `5,815t / 458,851c` `0` OvPx, `4.27 GiB` VRAM) + `v1.9-private` (`0.6333` TLS `59`) + **`v2.0–v2.2`** (`OOF MAE=2.24m`, `0.30m sat -34.8%`, **`v2.2`: `Dev-20=0.7547 / OOD-12=0.7837 / TLS-51=0.6502 / TLS-59=0.6405`, VRAM `-41%`, `M3+M4 1.25–6.30×`, `precomp 2.22×` @ `Δ=0.0000`**, `C-CHEAT-01..09`). |
-| **Tier 2F — Playbook 7 (`XLaya & SWE`)** | `ISCV-Workspace/docs/XLAYA_AND_SWE_AGENT_EVOLUTION_PROTOCOL.md` *(SSOT)* | **Tier A — Autonomous** | `XLaya v2.4.0` (`XL-CHEAT-01..12`, `XL-GATE-01..06`, `22/22` pytest), 5-profile (`nano` `8.5 MB`→`max`), Wallacei `v2.7` OOF MOO & **`OPT-MOO-01`** (`79.07%` Kaggle, `78.72%` SWE, `tool_gate`, `_file_sig`, AST reload). |
-| **Tier 2G — Playbook 8 (`SAE-LIM 9D`)** | `Grasshopper/simulation-workspace/simulation_protocol.md` *(SSOT)* | **Tier A — Autonomous** | `SAE-LIM` (`V3.5/V4.0`, `10/10` invariants, `AST→SIM→OPT→VIS→BRG`, `26` `UserDictionary` keys, `6` `5D ROI` streams, **Wallacei `v2.7` `S1–S4` `NSGA-II` + `K-Means` + `SD/PCP`**). |
+| **Tier 0 — Universal Laws** | [`deep_audit_protocol.md`](../skills/xboost/references/deep_audit_protocol.md) (`UL-01..UL-08`, `G1..G5`), [`universal_law_gates.md`](../skills/xcreate-skill/references/universal_law_gates.md) (`5-Gate` & `9-Point`), `skills/*/SKILL.md` (`v3.6.0`) | **Tier B** | `/xlearn` 5-Gate Sieve + Wave 2A Critic; zero domain leakage. |
+| **Tier 1 — `L1` + `4 L2`** | `docs/COMPOUND_LEARNING_PLAYBOOK.md` → `docs/playbooks/PLAYBOOK_1A..1D_*.md` | **Tier A** | `< 15,000 B` `L1` hub + `< 35,000 B` `L2` shards (`28 PAT-*/OPT-*`, `20 FALS`, `8 GOV`). |
+| **Tier 2A — OSS** | Upstream PR governance, deep-scan lifecycle & `26`-PR + `1`-Hold rollup (`PLAYBOOK_1D`) | **A / B** | Phases 0–7, `GOV-01..08`, `audit_engine.py --platform pr`. |
+| **Tier 2B — Botanical & 3D** | Empirical botanical database `NULL` preservation, allometry & procedural 4D PBR baking | **Tier A** | Zero fake imputation, pantropical allometry, seam-free 4D Clifford Torus PBR. |
+| **Tier 2C — Quant & MOO** | Walk-forward validation, exchange execution parity & multi-objective leverage orthogonality | **Tier A** | `60/20/20` WF, zero lookahead, `OPT-MOO-01(b)` orthogonal objectives, pre-live guards. |
+| **Tier 2D & 3A–3C** | [`iscvlab/environmental-simulation`](https://github.com/iscvlab/environmental-simulation) shared 3D/BVH core → **3A (`Wind LBM`)**, **3B (`Acoustics`)**, **3C (`Solar/SVF`)** | **Tier A** | Pull-stream SoA `D3Q19` LBM, `ISO 9613-2` acoustics, `CIE 171:2006` solar/SVF. |
+| **Tier 2E — `CanopyGIS` CV** | [`iscvlab/CanopyGIS`](https://github.com/iscvlab/CanopyGIS) (`v1.8.1 LIVE` @ `1209cf2`) × [`weecology/MillionTrees#184`](https://github.com/weecology/MillionTrees/pull/184) | **Tier A** | `5,815` tile evals / `458,851` crowns, `Overlap=0`, `Euler=1`, `4.27 GiB` VRAM, OOD `F1 0.744`. |
+| **Tier 2F — `XLaya` & SWE** | [`iscvlab/xlaya`](https://github.com/iscvlab/xlaya) (`v2.4.0` local / `v2.3.1 LIVE`, **`35/35` pytest**) | **Tier A** | 5-profile (`nano`→`max`), 8D AST/DI simplex, `OPT-MOO-01` (`79.07%` Kaggle, `78.72%` SWE). |
+| **Tier 2G — Parametric CAD** | Watertight terrain mesh grids, civil corridor leveling, CAD/GIS hatches & local SemVer | **Tier A** | FP64 coordinates, USGS/ISO hatch standards, metadata-complete cache hashing, `GOV-08`. |
 
 ---
 
-## 2. Tier 1 `L2` Domain Shard Dispatch & `24`-Pattern Quick-Trigger Index
+## 2. Tier 1 `L2` Shard Dispatch & `28`-Pattern Quick-Trigger Index
 
-### 2.1 `L2` Domain Shard Routing Table (`/xbrief` Selective Pass B & `/xlaya --profile nano`)
+### 2.1 `L2` Domain Shard Dispatch (`/xbrief` Pass B & `/xlaya --profile nano`)
 
-| `L2` Shard | Covered Roster | Trigger Domains (`/xbrief` or `laya_triage.py playbooks/ --mode shortlist --profile nano`) |
-| :--- | :--- | :--- |
-| **[`1A` — `PLAYBOOK_1A_ALGORITHMS_VECTOR_GPU_CONCURRENCY.md`](playbooks/PLAYBOOK_1A_ALGORITHMS_VECTOR_GPU_CONCURRENCY.md)** | `13` rows / `10` families (`PAT-VEC-01..03`, `PAT-GPU-01`, `PAT-GRAPH-01..02`, `PAT-MEM-01`, `PAT-NUM-01`, `PAT-CONC-01`, `PAT-CACHE-01`, `PAT-PARITY-01`, `PAT-SEC-01`, **`OPT-MOO-01`**) | Vectorization, GPU SoA/BVH, CSR graphs, `O(M)` caching, float/index guards, `CRLF`/venv, Bandit/Qt6, K-fold OOF MOO & simplex parity |
-| **[`1B` — `PLAYBOOK_1B_SPATIAL_VISION_OCR_AGENTS.md`](playbooks/PLAYBOOK_1B_SPATIAL_VISION_OCR_AGENTS.md)** | `5` rows / `5` families (`PAT-GIS-01`, `PAT-CV-01`, `PAT-OCR-01`, `PAT-DATA-01`, `PAT-AGENT-01`) | GIS nodata/CRS/Dijkstra, `SAM 3`/canopy, PyMuPDF/`Typhoon-OCR`/diff, SQL/Excel `NULL`/AST, SWE sieves & ADK containers |
-| **[`1C` — `PLAYBOOK_1C_CAD_MCP_WEB_IOT_QUANT.md`](playbooks/PLAYBOOK_1C_CAD_MCP_WEB_IOT_QUANT.md)** | `6` rows / `6` families (`PAT-CAD-01`, `OPT-PBR-01`, `PAT-MCP-01`, `PAT-WEB-01`, `PAT-IOT-01`, `PAT-QUANT-01`) | AutoCAD/Rhino/WebGL, 4D Clifford PBR, MCP/COM IPC, `MutationObserver`/SQLite, `ESP32`/`BLE`, Walk-Forward Quant |
-| **[`1D` — `PLAYBOOK_1D_FALSIFICATION_GOVERNANCE_OSS_ROLLUP.md`](playbooks/PLAYBOOK_1D_FALSIFICATION_GOVERNANCE_OSS_ROLLUP.md)** | `FALS-01..13` (`13`), `GOV-01..07` (`7`), `26` PRs + `1` Hold (`11 MERGED`, `6 OPEN`, `1 Hold`, `9 Closed/Staged`) | Pre-PR falsification checks, dataset mirage & overlay/VRAM/agg guards, org governance (`FINOS`, `CLIMADA`, `NatCap`, `opengeos`, `weecology/MillionTrees`), OSS rollup |
+| `L2` Shard | Roster | Trigger Domains |
+| :--- | :---: | :--- |
+| **[`1A` — `PLAYBOOK_1A_ALGORITHMS_VECTOR_GPU_CONCURRENCY.md`](playbooks/PLAYBOOK_1A_ALGORITHMS_VECTOR_GPU_CONCURRENCY.md)** | `13` / `10` fam | Vector, GPU SoA/BVH, CSR graphs, sparse mem, num/index, concurrency, cache, tri-OS/SLURM, Bandit/Qt6, `OPT-MOO-01` |
+| **[`1B` — `PLAYBOOK_1B_SPATIAL_VISION_OCR_AGENTS.md`](playbooks/PLAYBOOK_1B_SPATIAL_VISION_OCR_AGENTS.md)** | `5` / `5` fam | GIS nodata/CRS/MAUP, `SAM 3`/canopy CV, PyMuPDF/`Typhoon-OCR`/diff, SQL/Excel `NULL`, SWE sieves & containers |
+| **[`1C` — `PLAYBOOK_1C_CAD_MCP_WEB_IOT_QUANT.md`](playbooks/PLAYBOOK_1C_CAD_MCP_WEB_IOT_QUANT.md)** | `10` / `6` fam | AutoCAD/Rhino/GH/Civil/Meshes, 4D PBR, MCP/COM/Figma/Print-Layout, DOM/SQLite/Motion, `BLE`, Walk-Forward Quant |
+| **[`1D` — `PLAYBOOK_1D_FALSIFICATION_GOVERNANCE_OSS_ROLLUP.md`](playbooks/PLAYBOOK_1D_FALSIFICATION_GOVERNANCE_OSS_ROLLUP.md)** | `20` / `8` / `26+1` | Falsification (`FALS-01..20`), org + local governance (`GOV-01..08`), upstream OSS rollup |
 
-### 2.2 Compact Quick-Trigger Directory (`24 PAT-*/OPT-*` across `21` Families)
+### 2.2 Compact Quick-Trigger Directory (`28 PAT-*/OPT-*` across `21` Families)
 
 | ID | Shard | Primary AST / Grep Trigger | Verified Fix & Core Receipt |
 | :--- | :---: | :--- | :--- |
-| `PAT-VEC-01` | `1A` | `np.vectorize()`, `.apply(axis=1)`, scalar `shapely.box()` | Broadcast ufuncs & `shapely.box`/`bounds` (`DeepForest#1449` `421.3×`, `CLIMADA#1350` `69.9×`, `physrisk#651` `32.5×`) |
-| `PAT-VEC-02` | `1A` | `x in B_list`, `.loc[id==i]`, `(labels==i)` scans, 4D masks | `set`, `.to_dict()`, `find_objects`/`np.bincount` (`physrisk#651` `1,669.6×`, `geoai#960` `385.5×`) |
-| `PAT-VEC-03` | `1A` | Loop-invariant `sum()`, R-tree `GetFeature`, `exp` before `argmax` | Loop hoisting & `O(M)` prepared index (`uwg#292` `1,735.6×`, `invest#2829` `23.1×`/`18.1×`) |
-| `PAT-GPU-01` | `1A` | AoS `f[c*19+q]`, `FP64` BVH, `min(delta)` barriers, `RH/100` | SoA `f[q*N+c]`, `FP32` `FlatBvh`/`OptiX`, Deygout `C_3` (`iscvlab/environmental-simulation`) |
-| `PAT-GRAPH-01` | `1A` | `nx.Graph()`/`dict` SSSP, undirected ASA, nested `i/j` | `CSR` + `2N` `(seg, dir)` 513-bin (`sse` `v1.1.1 LIVE`, `R²=1.00000000`, `57.8×` ASA, `STRtree` `1,438.9×`) |
-| `PAT-GRAPH-02` | `1A` | `float32` `segment_lengths` before `acos(dot)` | Normalize & compute `math.acos` in `float64` (`sse` error `1.20e-4 → 9.34e-7`) |
-| `PAT-MEM-01` | `1A` | CSR slice loops, `csr_mat.nonzero()` dropping `0.0`, `len(labels)<n_exp` | `np.asarray().ravel()`, `n_reg=labels.size` `(imp_mat @ reg_ind).toarray()`, `ISCVBOT1` (`11.7×` `#1358`, `2,084×` `PlantStudio`) |
-| `PAT-NUM-01` | `1A` | `searchsorted - 1` wrap, `uint8` `>254`, `val / np.float64(0.0)` | `np.maximum(0, right-1)`, `uint16`/`int32`, `float()` zero guard (`osmnx#1412` `MERGED`) |
-| `PAT-CONC-01` | `1A` | Caller array mutate, un-cleared step lists, `[0]` zone hardcode | `np.minimum()`, `.clear()` step buffers, `[zone_idx]` (`uwg#292` `68/68`, `samgeo#569` `Closed/Rescope`) |
-| `PAT-CACHE-01` | `1A` | Full `cache.clear()`, per-box `Transformer.from_crs()` | FIFO `pop(next(iter))`, `@lru_cache(64)`, batch `coords_to_xy` (`189.0×` `#569`) |
-| `PAT-PARITY-01` | `1A` | `PYTHON*` bleed, `#[cfg(unix)]`, `CRLF→LF`, Win `num_workers>0`, PS 5.1 `2>&1\|Tee`, SLURM `--viz-dir` default `10`/src (`24.54 GiB` OOM `137`), Win `rmtree`/tofu | Strip `PYTHON*`, `#[cfg(unix)]`, `b'\r\n'`, `num_workers=0`, `-u` + `ForEach-Object{"$_"}\|Tee`, `--viz-n-per-source 2` (`6.66 GiB`, `-17.88 GiB`), `LeelawUI` (`geoai#960`, `xerj#2924`, `MillionTrees#184` `5,815t`) |
-| `PAT-SEC-01` | `1A` | `B112`/`B310`, `.bandit` in ZIP, unscoped `QgsWkbTypes.*` | `_validate_http_url`, log errors, scoped Qt6/QGIS4 enums (`sse` `v1.1.1 LIVE`, `axo`) |
-| `OPT-MOO-01` | `1A` | Scalarized MOO, post-clamp simplex, `sum()` LOO, GPU/CPU skew | Non-deg `M`-obj OOF, Duchi `f64` simplex, N-D skyline, `scatter_reduce_(amax)`, `per_file_cap=2`, `Win-or-Hold` (`xlaya v2.4.0`) |
-| `PAT-GIS-01` | `1B` | `~(nodata(A) & nodata(B))`, GDAL 3 axis swap, `round(lon/0.1)`, contour TIN/`useNoData=0` | `~(A\|B)` vs `~(A&B)`, `TRADITIONAL_GIS_ORDER`, `math.floor`, Dijkstra+WGS84, DEM `block()`, `useNoData=1` (`hydromt#1566`) |
-| `PAT-CV-01` | `1B` | `brightness<40`/`ExG>8`, `CF2(a)` `dome<=0` arid gate, sub-256 pad, `bs=2..4` ViT, flat ws, `pycocotools` `n>=256`, `1px` border overlay illusion, `MiB/1000` VRAM, mixed `Plain P` | **`CanopyGIS v1.8.1 LIVE`** (`1209cf2`, `MillionTrees#184` `268d20f`: OOD `F1=0.744, MAP=0.936, AP40=0.439, AP60=0.350`; WD `0.604/0.882`; `Complete-59 0.627, Plain P 0.528/0.448`; `5,815t / 458,851c` `0` OvPx, `4.27 GiB` VRAM; chunk `≤200`/paired overlays) + `v1.9` (`0.6333`) + `v2.2` (`OOD-12=0.7837, TLS-59=0.6405`, `-41%` VRAM) |
-| `PAT-OCR-01` | `1B` | `<1800px` upscale, PUA/Sara-Am, lex `"10"<"2"`, CSV stitch drift | `xocr v2.4.0` (`7,455` LOC, natural grid, `--diff-with`, 6-gate stitch, `q_hat=0.2046`, `21/21` pytest) |
-| `PAT-DATA-01` | `1B` | `!= 'Proprietary'`, `or 10.0`, uncached `<f>` / cross-sheet `A:A` | Preserve `NULL`, pair `<f>↔<v>` + cycle guard + `CF0+NPV` (`PlantStudio 19/19`, `WestFall 13/13`) |
-| `PAT-AGENT-01` | `1B` | `.npz` anisotropy, `docs_src/` starvation, `exec["stdout"]`, `/app` mirror | `xlaya v2.4.0` (`nano` `8.5–10.4 MB`, `79.07%` Kaggle, `78.72%` SWE, `22/22` pytest) + `ple-harness` (`29/29`) |
-| `PAT-CAD-01` | `1C` | `Parallel.For` on `Brep`/`RTree`, corrupt `OBJECTS`, `Brep.CreateBoolean*`, Rhino 8 `.skp` layers | Truncate `OBJECTS`, `SetCurrentLayerIndex`, 2D `CreateBooleanRegions`, `TerrainGrid`, standalone `rhino3dm`→`FileSkp` (`ON_Rhino_1.0` `25/25`, `NongRi`) |
-| `OPT-PBR-01` | `1C` | `np.round(Y+wy)%h`, `normalScale>1.5`, 2D/3D UV seams | `6-Tier ACM` `.iscv` + **Blender 5.2 4D Clifford Torus** (`~67 ms`/map, `0.0` seam, `9/9` gates) |
-| `PAT-MCP-01` | `1C` | `QgsFillSymbol` in `execute_code`, `solve=true`, `\n` COM, `OpenFile`, `loadNamedStyle`/Adobe `#32768`/PackBits | `.qml`+`addLayer`, `QgsMapCanvas`, GH `solve=false` (`18.5×`), `\r` COM, `Ctrl+F12`/`artboardRect`, even PackBits (`mcp-bridges`) |
-| `PAT-WEB-01` | `1C` | Unconditional `MutationObserver` DOM write, `WHERE photo != ''`, 8-bit DEM/`?key=` log/V-H clamp | Guard `textContent !== next`, `@media (min-width: 1150px)`, `(dist, time DESC)`, `Uint16` `1 mm`, `HttpOnly` tunnel, `H ≥ max_elev×vex` |
-| `PAT-IOT-01` | `1C` | `writeValueWithoutResponse` `0000feb1`, level `0xA1`, `AXP192` | 20-byte `writeValueWithResponse`, rising-edge `0xA0→0xA1`, init `AXP192` + `2200 µF` (`TimberPin`) |
-| `PAT-QUANT-01` | `1C` | `np.maximum(bar_r, -sl_d)`, HTF `open_ts` join, squared `s_scale` | `60/20/20` Walk-Forward, `hit_sl` + `2×` fee, `htf_close_ts` `ASOF JOIN`, `31/31` pytest (`#17150`) |
-| `FALS-01..13` | `1D` | Silent `HEAD`, `pushed_at`, `"0 NULLs"`, `MaskAware`, partial-GT AP, `Lucas` `7/20` & `Lefebvre` `8/1,322` QA, `pycocotools` `n>=256` (`147` OOD), `1px` overlay illusion, `MiB/GiB` VRAM, `Plain P` mix | `13` falsification checks before writing PRs or claiming metrics |
-| `GOV-01..07` | `1D` | Missing DCO `-s`, wrong base (`develop`), bare `#1/#2` PR autolinks, `Sphinx -W`/`sdist`/`uv lock`/`README` key check (`MillionTrees`) | `7` org governance gates + **`26` PRs + `1` Hold** (`11 MERGED`, `6 OPEN`, `1 Hold`, `9 Closed/Staged`) |
+| `PAT-VEC-01` | `1A` | `np.vectorize()`, `.apply(axis=1)`, scalar `shapely.box()` | Broadcast ufuncs & `shapely.box`/`bounds` (`DeepForest#1449` `421.3×`, `CLIMADA#1350` `69.9×`) |
+| `PAT-VEC-02` | `1A` | `x in B_list`, `.loc[id==i]`, `(labels==i)`, 4D masks | `set`, `.to_dict()`, `find_objects`/`np.bincount` (`physrisk#651` `1,669.6×`, `geoai#960` `385.5×`) |
+| `PAT-VEC-03` | `1A` | Loop-invariant `sum()`, R-tree `GetFeature`, `exp` pre-`argmax` | Hoist invariants & `O(M)` prepared index (`uwg#292` `1,735.6×`, `invest#2829` `23.1×`) |
+| `PAT-GPU-01` | `1A` | AoS `f[c*19+q]`, `FP64` BVH, `RH/100`, `std(correction=1)` | SoA `f[q*N+c]`, `FP32` `FlatBvh`, `std(correction=0)`, `tile_k=64`, binary `MiB`/`GiB` (`CanopyGIS v1.8.1` `4.27 GiB`) |
+| `PAT-GRAPH-01` | `1A` | `nx.Graph()`/`dict` SSSP, undirected ASA, nested `i/j` | `CSR` + `2N` `(seg, dir)` 513-bin (`sse v1.1.1`, `R²=1.00000000`, `57.8×` ASA, `STRtree` `1,438.9×`) |
+| `PAT-GRAPH-02` | `1A` | `float32` `segment_lengths` before `acos(dot)` | Normalize & compute `math.acos` in `float64` (`sse v1.1.1`, err `1.20e-4 → 9.34e-7`) |
+| `PAT-MEM-01` | `1A` | CSR slice loops, `csr_mat.nonzero()` dropping `0.0`, `len!=n_exp` | 1D `len==n_exp` `ValueError` + `(imp_mat @ reg_ind).toarray()` (`CLIMADA#1358` `11.7×–61.7×`) |
+| `PAT-NUM-01` | `1A` | `searchsorted - 1`, `uint8>254`, float `calcHist`, `/ np.float64(0)` | `np.maximum(0, r-1)`, `uint16`, `uint8`-only `calcHist`+`np.percentile`, `float()` (`osmnx#1412`, `CLIMADA#1349`) |
+| `PAT-CONC-01` | `1A` | Caller array mutate, un-cleared step lists, `[0]` zone hardcode | `np.minimum()`, `.clear()` step buffers, `[zone_idx]` (`uwg#292` `68/68`, `physrisk#651`) |
+| `PAT-CACHE-01` | `1A` | `cache.clear()`, per-box `from_crs()`, warm bench cache, early-return leak | FIFO `pop`, `@lru_cache(64)` (`189×`), `--cold-cpu-timing` + exit-path cache flush (`samgeo#569`, `CanopyGIS v1.8.1`) |
+| `PAT-PARITY-01` | `1A` | `PYTHON*`, `#[cfg(unix)]`, `CRLF→LF`, Win `num_workers>0`, SLURM `--viz-dir` | Strip `PYTHON*`, `#[cfg(unix)]`, `b'\r\n'`, `num_workers=0`, `-u`+`ForEach\|Tee`, `--viz-n-per-source 2`, `LeelawUI` |
+| `PAT-SEC-01` | `1A` | `B112`/`B310`, `.bandit` in ZIP, unscoped `QgsWkbTypes.*` | `_validate_http_url`, log errors, scoped Qt6/QGIS4 enums (`sse v1.1.1`, `qgis-axonometric-transformer`) |
+| `OPT-MOO-01` | `1A` | Scalarized MOO, `-Calmar` collapse (`OPT-MOO-01(b)`), raw knee, `sum()` LOO | Orthogonal `-CAGR %`, Null-Pool+viable knee, Duchi `f64`, union LOO (`xlaya v2.4.0` `35/35`) |
+| `PAT-GIS-01` | `1B` | `~(nodata(A) & nodata(B))`, GDAL 3 swap, `round(lon/0.1)`, parcel MAUP | `~(A\|B)`, `TRADITIONAL_GIS_ORDER`, `math.floor`, `useNoData=1`, natural-unit MAUP guard (`hydromt#1566`) |
+| `PAT-CV-01` | `1B` | `brightness<40`/`ExG>8`, `bs>1` BF16 drift, pre-carve remap, circular prompts | Planar Euler-1 `CanopyGIS v1.8.1` (`#184`, `5,815t`, `Overlap=0`, `4.27 GiB`), CPU-offload hooks, clean public lineage |
+| `PAT-OCR-01` | `1B` | `<1800px` upscale, PUA/Sara-Am, lex `"10"<"2"`, CSV stitch drift | `xocr v2.4.0` (`7,454` LOC, natural grid, `--diff-with`, 6-gate stitch, `q_hat=0.2046`, `21/21`, `xerj#2925`) |
+| `PAT-DATA-01` | `1B` | `!= 'Proprietary'`, `or 10.0`, temperate fallback in tropics, uncached `<f>` | Preserve `NULL`, pantropical allometry (`\|lat\|<23.5°`), `<f>↔<v>` + cycle guard + `CF0+NPV` (`WestFall_Allometries`) |
+| `PAT-AGENT-01` | `1B` | `.npz` anisotropy, `brotlicffi 1.2`, partial HF snapshot, `exec["stdout"]` | `xlaya v2.4.0` (`35/35`, `brotli 1.2.1+`, `encoder+tokenizer.json`) + `output or stdout` container guard |
+| `PAT-CAD-01` | `1C` | `Brep`/`RTree`, Debug-JIT, coupled style/solver, `DrawViewportWires`, `Point3f` UTM | Truncate `OBJECTS`, FP64 `Point3d[]`, Release-JIT + Bates-de Almeida SWE, `DrawForeground` + `Dispose()` |
+| `PAT-CAD-02` | `1C` | Non-conformal TIN zipper holes, 6-step RGB, lined-canal repose spam, silent `dx` | Watertight uniform MeshGrid + continuous ADA LUT, rigid-lined exemption, explicit `[CLAMPED]` + Escape cancel |
+| `PAT-CAD-03` | `1C` | Visual layers in physics arrays, non-trailing pins, late datum, null 3D skin | Trailing decoupled schema block (`ΔPhysics=0`), hoist cut datum pre-pass, explicit clip masks |
+| `PAT-CAD-04` | `1C` | Raw-DEM road spots, separate plazas, `abs(nz)`, XY `MeshSplit`, `RhinoDoc.Open` | Pre-IDW + medial corridor/Hermite pads, `nz>0.05`, `FaceNormal` split, `open_doc(clearFirst=true)` |
+| `OPT-PBR-01` | `1C` | `np.round(Y+wy)%h`, `normalScale>1.5`, 2D/3D UV seams | **Blender 5.2 Cycles 4D Clifford Torus** seamless baking (`0.0` seam, conformal `cy ≈ cx`) |
+| `PAT-MCP-01` | `1C` | `QgsFillSymbol`, `solve=true`, `\n` COM, `loadNamedStyle`, Figma `textStyleId`/`FILL` | `.qml`+`QgsMapCanvas`, `solve=false` (`18.5×`), `\r` COM, `setTextStyleIdAsync("")`+`FIT` (`mcp-bridges`, `iscv-chart-studio`) |
+| `PAT-MCP-02` | `1C` | Dirtying `.qgz` on export, raster-baked callouts, raw `★`/`₂` Mono, page-bloat backups | `register=False`+native overlays, circular/split `upload_assets`, SVG icons + LIFO card backups |
+| `PAT-WEB-01` | `1C` | Unconditional `MutationObserver`, 8-bit DEM/`?key=`, bare `1fr`, dark/no `bt709` | Guard DOM writes, `(dist,time DESC)`, `Uint16`, `HttpOnly`, `minmax(0,1fr)`+`ResizeObserver` (`bangkok.iscvlab.com`, `iscv-live-preview`) |
+| `PAT-IOT-01` | `1C` | `writeValueWithoutResponse` `0000feb1`, level `0xA1`, `AXP192` | 20-byte `writeValueWithResponse`, rising-edge `0xA0→0xA1`, init `AXP192` + `2200 µF` cap |
+| `PAT-QUANT-01` | `1C` | `np.maximum(bar_r,-sl_d)`, `c[i]`, BT≠live OCO, `type=="market"`, `<min_amt` | `60/20/20` WF, `prev_bar`, `mark_price` OCO, `orderType`+`min_amt`+non-persisting dry-run/freeze |
+| `FALS-01..20` | `1D` | Silent `HEAD`, `pushed_at`/`action_required`, `"0 NULLs"`, `MaskAware`, `WD∩OOD`, `LOCK-01`, hash/hatch/model drift | `20` pre-PR, benchmark, split, cache-hash, CAD-hatch & live-model falsification checks (Tier 1D) |
+| `GOV-01..08` | `1D` | Missing DCO `-s`, wrong base, bare `#1/#2` PR links, `Sphinx -W`, nested-git junction | `8` org + Git-first SemVer gates + `26` PRs + `1` Hold (`12 MERGED` [11 net], `5 OPEN`, `9 Closed`) |

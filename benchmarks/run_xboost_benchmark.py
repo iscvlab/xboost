@@ -242,7 +242,14 @@ def run_exp2_context_compression_benchmark(warmup: int = 3, trials: int = 30) ->
     )
     iscv_ws = parent_workspace / "ISCV-Workspace"
     thesis_ws = parent_workspace / "Thesis-workspace"
-    vault_ws = parent_workspace / "napattan-vault"
+    env_vault = os.environ.get("XBOOST_BENCH_VAULT", "").strip()
+    if env_vault and Path(env_vault).is_dir():
+        vault_ws = Path(env_vault)
+    else:
+        vault_ws = next(
+            (d.parent for d in sorted(parent_workspace.glob("*/.obsidian")) if d.is_dir()),
+            parent_workspace / "obsidian-vault",
+        )
 
     excluded = {".git", "node_modules", "dist", "build", "__pycache__", ".venv", "venv"}
 
@@ -1054,12 +1061,12 @@ def generate_markdown_report(results: Dict[str, Any]) -> str:
         f"`{t_no['total_processed_tokens']['mean'] / 1e6:.2f}M` tok/turn "
         f"(`{t_no['uncached_new_input_tokens']['mean'] / 1e3:.1f}k` new in, "
         f"`{t_no['output_tokens']['mean'] / 1e3:.1f}k` out) |",
-        "| **6. Compound Learning OSS Speedups ↑**<br>*(`24` PRs + `1` Hold, `Batch 0 + A + B + C`)* | "
+        "| **6. Compound Learning OSS Speedups ↑**<br>*(`26` PRs + `1` Hold, `Batch 0 + A + B + C`)* | "
         "**`/xlearn` 4-Tier Sharded Playbooks (`PAT-*/OPT-*` + `GOV-*` + `FALS-*`)**<br>"
         "Unvectorized Upstream Baseline (`HEAD`) | "
-        "`████████████████████` **`4.0× – 1,735.6× Faster`**<br>"
+        "`████████████████████` **`2.8× – 1,735.6× Faster`**<br>"
         "`░░░░░░░░░░░░░░░░░░░░` `1.0× Baseline` | "
-        "**`100%` `assert_allclose` Parity (`10 MERGED`, `9 OPEN PRs`)** ✨<br>"
+        "**`100%` `assert_allclose` Parity (`12 MERGED`, `5 OPEN PRs`)** ✨<br>"
         "Python `np.vectorize`, `O(N²)` scans & OGR disk-seek loops |",
         "",
         "---",
@@ -1104,14 +1111,14 @@ def generate_markdown_report(results: Dict[str, Any]) -> str:
         f"**`{t_m['kv_cache_read_tokens']['mean']:,.0f}` KV-cache read tokens** per turn "
         f"(`~{s_m['total_processed_tokens']['mean'] / 1e6:.2f}M` total tokens across a full "
         f"`{s_m['steps']['mean']:.0f}`-step marathon session).",
-        "6. **4-Tier Sharded Compound Learning Playbooks (`4.0×` – `1,735.6×` Real-World Upstream Speedups)**: "
+        "6. **4-Tier Sharded Compound Learning Playbooks (`2.8×` – `1,735.6×` Real-World Upstream Speedups)**: "
         "By distilling verified bug and bottleneck signatures via [`/xlearn`](../skills/xlearn/SKILL.md) into "
         "[`docs/COMPOUND_LEARNING_PLAYBOOK.md`](../docs/COMPOUND_LEARNING_PLAYBOOK.md) "
         "(`L1` Router Hub → `docs/playbooks/PLAYBOOK_1A..1D_*.md` `L2` Shards: "
-        "`24 PAT-*/OPT-*` across `21` families incl. `OPT-MOO-01`, `7 GOV-*`, "
-        "`13 FALS-01..13` + Tier 2/3 domain playbooks), XBoost achieved **`4.0×` to `1,735.6×` measured "
-        "wall-clock speedups** with **`100%` numerical equivalence** across **24 upstream open-source "
-        "PRs + 1 Hold** (`10 MERGED`, `9 OPEN PRs`, `1 Hold`, `5 Closed/Staged`).",
+        "`28 PAT-*/OPT-*` across `21` families incl. `OPT-MOO-01`, `8 GOV-01..08`, "
+        "`20 FALS-01..20` + Tier 2/3 domain playbooks), XBoost achieved **`2.8×` to `1,735.6×` measured "
+        "wall-clock speedups** with **`100%` numerical equivalence** across **26 upstream open-source "
+        "PRs + 1 Hold** (`12 MERGED`, `5 OPEN PRs`, `1 Hold`, `9 Closed`).",
         "",
         "---",
         "",
@@ -1346,64 +1353,65 @@ def generate_markdown_report(results: Dict[str, Any]) -> str:
         "---",
         "",
         "## Experiment 7: 4-Tier Sharded Compound Learning Playbooks & "
-        "Real-World Upstream Open-Source Speedup Receipts (`24 PRs + 1 Hold`)",
+        "Real-World Upstream Open-Source Speedup Receipts (`26 PRs + 1 Hold`)",
         "",
         "To evaluate how [`/xlearn`](../skills/xlearn/SKILL.md) and "
         "[`docs/COMPOUND_LEARNING_PLAYBOOK.md`](../docs/COMPOUND_LEARNING_PLAYBOOK.md) "
         "(`L1` Router Hub → `docs/playbooks/PLAYBOOK_1A..1D_*.md` `L2` Shards: "
-        "`24 PAT-*/OPT-*` across `21` families incl. `OPT-MOO-01`, `7 GOV-*`, and `13 FALS-01..13`) "
+        "`28 PAT-*/OPT-*` across `21` families incl. `OPT-MOO-01`, `8 GOV-01..08`, and `20 FALS-01..20`) "
         "compound engineering effectiveness across external codebases, we executed XBoost "
         "(`Stage 1 /xbrief + /xdeep-research → Stage 3 /xboost + /xultra → "
         "Stage 4 /xlearn + /xpublish --platform pr + /xsync --federated`) across "
-        "**24 upstream open-source PRs + 1 Hold** (`10 MERGED`, `9 OPEN PRs`, `1 Hold`, `5 Closed/Staged`):",
+        "**26 upstream open-source PRs + 1 Hold** (`12 MERGED`, `5 OPEN PRs`, `1 Hold`, `9 Closed`):",
         "",
         "| Cohort & Upstream Target | Playbook Patterns & Governance | "
         "Baseline Bottleneck / Defect (`HEAD`) | XBoost Patch & Numerical Verification | "
         "Measured Wall-Clock Speedup / Receipt |",
         "|:---|:---|:---|:---|:---|",
         "| **`Group B` — [`ladybug-tools/uwg #292`](https://github.com/ladybug-tools/uwg/pull/292)** "
-        "*(MIT, `OPEN`)* | `PAT-VEC-03`, `PAT-CACHE-01`, `GOV-02` | "
+        "*(MIT, `Closed`)* | `PAT-VEC-03`, `PAT-CACHE-01`, `GOV-02` | "
         "`sum(soil_temp)` inside `105,120`-step loop (`8.85 s`); hardcoded `[0]` climate zone (`#291`); "
         "`windProf` step-buffer leak | Hoisted precomputed `forcIP.deepTemp` (`5.10 ms`); "
         "indexed `[zone_idx]`; reset `windProf`; preserved upstream `CRLF` (`38`-line diff) | "
-        "**`1,735.6×` speedup** (`68/68` `pytest` PASS, **`OPEN`**) |",
+        "**`1,735.6×` speedup** (`68/68` `pytest` PASS, **`Closed` — dormant repo**) |",
         "| **`Group B` — [`os-climate/physrisk #651`](https://github.com/os-climate/physrisk/pull/651)** "
         "*(FINOS / Linux Foundation, `OPEN`)* | `PAT-VEC-01..02`, `PAT-NUM-01`, `GOV-01` | "
         "`O(N²)` list scan in `geocode_in_place` (`541.3 ms`); `np.vectorize` in "
         "`get_impact_distrib` (`7.15 s`); caller array mutation & `left = -1` wrap | "
         "Direct key iteration (`0.32 ms`); broadcasted `scipy.stats.norm.cdf` (`0.22 s`); "
         "non-mutating `np.minimum`; clamped `np.maximum(0, right - 1)` | "
-        "**`1,669.6×` & `32.5×` speedups** (`11/11` `pytest` PASS, **`OPEN`**) |",
+        "**`1,669.6×` & `32.5×` speedups** (`11/11` `pytest` PASS, **`OPEN` `c03a20b49d`**) |",
         "| **`Group A` — [`Weecology/DeepForest #1449`](https://github.com/Weecology/DeepForest/pull/1449) & "
-        "[`#1464`](https://github.com/Weecology/DeepForest/pull/1464)** *(`#1449 MERGED`)* | "
+        "[`#1464`](https://github.com/Weecology/DeepForest/pull/1464)** *(`BOTH MERGED`)* | "
         "`PAT-VEC-01`, `PAT-GIS-01`, `GOV-07` | Row-wise `.iterrows()` + `shapely.geometry.box` loops in "
         "`utilities.py`, `IoU.py`, `evaluate.py`; `PathLike` rejection (`#1440`) | "
         "Vectorized `shapely.box` & `STRtree` (`421.3×` `convert_to_sv_format`, "
-        "`173.9×` `IoU.match_points`, `74.4×` `utilities.py`); `os.fspath()` (`#1464` `OPEN`) | "
-        "**`74.4× – 421.3×` speedups** (`#1449` **`MERGED`** `a60b890` + `#1464` `OPEN`) |",
+        "`173.9×` `IoU.match_points`, `74.4×` `utilities.py`); `os.fspath()` (`#1464` `MERGED`, closed `#1440`) | "
+        "**`74.4× – 421.3×` speedups** (`#1449` **`MERGED`** `a60b890` + `#1464` **`MERGED`** `6e146ed`) |",
         "| **`Group B` — [`CLIMADA-project/climada_python #1349`]"
-        "(https://github.com/CLIMADA-project/climada_python/pull/1349) & "
-        "[`#1350`](https://github.com/CLIMADA-project/climada_python/pull/1350)** *(ETH Zürich)* | "
-        "`PAT-VEC-01`, `PAT-NUM-01`, `GOV-04` | Scalar `box()` loop in `points_to_raster` (`1.49 s`); "
-        "CSR column-slice loop in `impact_at_reg`; `.nonzero()` explicit-zero drop; ISO/NaN bugs (`#1331`) | "
+        "(https://github.com/CLIMADA-project/climada_python/pull/1349), "
+        "[`#1350`](https://github.com/CLIMADA-project/climada_python/pull/1350) & "
+        "[`#1358`](https://github.com/CLIMADA-project/climada_python/pull/1358)** *(ETH Zürich)* | "
+        "`PAT-VEC-01`, `PAT-MEM-01`, `GOV-04` | Scalar `box()` loop in `points_to_raster` (`1.49 s`); "
+        "CSR column-slice loop in `impact_at_reg`; `len(agg_regions) < n_exp` (`#1357`); ISO/NaN bugs (`#1331`) | "
         "C-vectorized `shapely.box` (`69.9×` isolated `apply_box`, `2.1×` E2E); "
-        "`imp_mat @ reg_ind` CSR matmul (`11.7×` E2E); ISO & `isnan` guards | "
-        "**`69.9×` & `11.7×` speedups** (`#1350` **`MERGED`** `a1f1440`, `#1349` **`OPEN`**) |",
-        "| **`Group A` — [`gboeing/osmnx #1412`](https://github.com/gboeing/osmnx/pull/1412), "
-        "[`#1410`](https://github.com/gboeing/osmnx/issues/1410) & "
-        "[`#1405`](https://github.com/gboeing/osmnx/issues/1405)** *(`MERGED`)* | "
-        "`PAT-CONC-01`, `PAT-NUM-01`, `GOV-07` | Zero-length self-loop `ZeroDivisionError` in "
-        "`stats.circuity_avg` (`#1410`); `pytest-xdist` collision (`#1405`) | "
-        "Guarded `edge_length_total == 0` returning `np.float64(0.0)` (`PR #1412` invited by `@gboeing`); "
-        "`40.2×` vectorization; `xdist_group` marker | **`40.2×` speedup** • **`PR #1412 MERGED`** |",
+        "`imp_mat @ reg_ind` CSR matmul (`11.7×` E2E, strict 1D `ValueError`); `NoDataError` World Bank fallback | "
+        "**`69.9×` & `11.7×` speedups** (`#1350` **`MERGED`** `a1f1440`, `#1358` **`APPROVED`**, "
+        "`#1349` **`APPROVED` `7/7` CI GREEN**) |",
+        "| **`Group A` — [`gboeing/osmnx #1412`](https://github.com/gboeing/osmnx/pull/1412) & "
+        "[`#1410`](https://github.com/gboeing/osmnx/issues/1410)** *(`MERGED`)* | "
+        "`PAT-NUM-01`, `GOV-07` | Zero-length self-loop `ZeroDivisionError` in "
+        "`stats.circuity_avg` (`#1410`) | "
+        "Guarded `sl_dists_total == 0` returning `np.float64(0.0)` (`PR #1412` invited by `@gboeing`) | "
+        "**`PR #1412 MERGED`** (closed `#1410`, `100%` CI PASS) |",
         "| **`Group B` — [`Deltares/hydromt #1566`](https://github.com/Deltares/hydromt/pull/1566)** "
-        "*(Deltares Netherlands, `OPEN`)* | `PAT-VEC-01`, `PAT-GIS-01`, `GOV-03` | "
-        "Scalar `box()` loop in `create_mesh2d_from_geom` (`897 ms`); dropped `crs` on projected `bbox` "
-        "(`#1563`); `nodata_ref = None` before warning log | C-vectorized `shapely.box` (`32.6 ms`); "
-        "passed `crs=self.metadata.crs` & reprojected `geom`; logged `nodata_ref` before reset | "
-        "**`27.5×` speedup** (`114/114` `pytest` PASS, **`OPEN`**) |",
-        "| **`Group B` — [`natcap/invest #2813`](https://github.com/natcap/invest/issues/2813), "
-        "[`#2829`](https://github.com/natcap/invest/issues/2829) & "
+        "*(Deltares Netherlands, **`MERGED`** `b5ee95c`)* | `PAT-GIS-01`, `GOV-03` | "
+        "Dropped `crs=self.metadata.crs` on projected `bbox` in `GeoDataFrameSource.read_data` & "
+        "untagged `xy` mask / unreprojected `geom` in `get_basin_geometry` (`#1563`) | "
+        "Passed `crs=self.metadata.crs`, reprojected `geom` to `ds.raster.crs`, & CRS-tagged `xy` mask "
+        "(`+117/-7`, `4` files, scoped strictly to `#1563`) | "
+        "**`PR #1566 MERGED (b5ee95c)`** • Closed `#1563` • **`32/32` `main` CI PASS** |",
+        "| **`Group B` — [`natcap/invest #2829`](https://github.com/natcap/invest/issues/2829) & "
         "[`#2839`](https://github.com/natcap/invest/pull/2839)** *(Stanford NatCap)* | "
         "`PAT-VEC-03`, `PAT-GIS-01`, `GOV-05` | Repeated OGR `GetFeature(fid)` + `wkb.loads` inside "
         "AOI R-tree loops (`420.2 ms` UCM, `421.6 ms` UFRM); `&` vs `|` nodata mask | "
@@ -1411,26 +1419,26 @@ def generate_markdown_report(results: Dict[str, Any]) -> str:
         "(`18.1×` `O(N)` / `2.0×` `O(M)` `0.18 MB` RAM UFRM); De Morgan `|` mask | "
         "**`23.1×` UCM & `O(M)` UFRM** (`#2829 Hold`, `#2839 Closed`) |",
         "| **`Group A` — [`martibosch/pylandstats #77`](https://github.com/martibosch/pylandstats/pull/77)** "
-        "*(`OPEN`)* | `PAT-VEC-02`, `PAT-GIS-01` | Per-label `scipy.ndimage.center_of_mass` scan "
-        "(`79.85 ms` on `66,496` patches); string `edge_depths` support (`#69`) | "
-        "Single-pass vectorized `np.bincount(labels.ravel(), weights=...)` (`19.76 ms`) + "
-        "`landscapemetrics`-style string `edge_depths` | **`4.0×` speedup** (`9/9` `pytest` PASS, **`OPEN`**) |",
+        "*(`OPEN`)* | `PAT-VEC-02`, `PAT-GIS-01` | Per-label `scipy.ndimage.center_of_mass` scan (`#69`) | "
+        "Single-pass vectorized `np.bincount(labels.ravel(), weights=...)` + `rio.transform.xy` "
+        "(`affine 3.x` warning-free, `1` squashed commit `c2e3dc9d78`) | "
+        "**`2.8×–4.0×` speedup** (`34/34` local `pytest`, `100%` diff cov, `pre-commit.ci`/`RTD` PASS, **`OPEN`**) |",
         "| **`Group A & C` — [`opengeos/geoai #960`](https://github.com/opengeos/geoai/pull/960) (`MERGED`), "
         "[`segment-geospatial #569`](https://github.com/opengeos/segment-geospatial/pull/569), "
-        "[`code2prompt #348`](https://github.com/mufeedvh/code2prompt/pull/348) & `UMEP` (`3` Staged)** | "
+        "[`code2prompt #348`](https://github.com/mufeedvh/code2prompt/pull/348) & `UMEP` (`3` Closed)** | "
         "`PAT-PARITY-01`, `PAT-CV-01`, `GOV-06` | Host `PYTHONEXECUTABLE` venv bleed (`#951`); "
         "missing `SamGeo` vector attrs (`#543`); Rust glob/token tree; `UMEP` `173.0×` UTCI / `799.8×` `load_walls` | "
-        "Sanitized `PYTHON*` env vars (`geoai#960` **`MERGED`** `0b13f11`); `SamGeo` (`10/10`); "
-        "`code2prompt#348` (`9/9` `OPEN`); `UMEP#885`/`#149`/`#6` split-staged | "
-        "**`geoai#960 MERGED`** • **`#569`/`#348` `OPEN`** • **`3` Staged** |",
+        "Sanitized `PYTHON*` env vars (`geoai#960` **`MERGED`** `0b13f11`); `SamGeo` (`10/10`, closed to rescope); "
+        "`code2prompt#348` (`9/9`, closed); `UMEP#885`/`#149`/`#6` (`3 Closed` — withdrawn to split) | "
+        "**`geoai#960 MERGED`** • **`#569`/`#348`/`UMEP` `Closed`** |",
         "| **`Batch 0` — [`xerj-org/xerj #2922–#2927`]"
         "(https://github.com/xerj-org/xerj/pulls?q=is%3Apr+author%3Anapattan) & "
         "[`scb-10x/typhoon-ocr #16`](https://github.com/scb-10x/typhoon-ocr/pull/16)** | "
         "`PAT-OCR-01`, `PAT-PARITY-01` | Sub-max image upscale (`5.11×` token bloat); legacy Thai PDF PUA "
         "junking (`exit 3`); Windows MSVC `#[cfg(unix)]` & spool lock test failures | "
-        "Downscale-only `resize_if_needed` (`#16 OPEN`, `#15 Closed`); Thai PUA + Sara-Am (`#2925 MERGED`); "
-        "`#2922..#2927` **`6/6 MERGED`** | "
-        "**`6 MERGED` + `1 OPEN PR`** (`-35.9%` vision tokens, `1,912/1,954` MSVC tests) |",
+        "Downscale-only `resize_if_needed` (`#16` & `#15 Closed` — dormant repo); Thai PUA + Sara-Am "
+        "(`#2925 MERGED`); `#2922..#2927` **`6/6 MERGED`** | "
+        "**`6 MERGED` + `2 Closed`** (`-35.9%` vision tokens, `1,912/1,954` MSVC tests) |",
         "",
     ])
     return "\n".join(lines)
