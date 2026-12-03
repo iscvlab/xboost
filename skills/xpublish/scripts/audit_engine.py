@@ -13,9 +13,15 @@ import json
 import argparse
 import subprocess
 import configparser
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Dict, List, Set, Tuple
 from urllib.parse import unquote
+
+try:
+    import tomllib
+except ImportError:
+    tomllib = None
 
 # Prevent bytecode debris in audited directories
 sys.dont_write_bytecode = True
@@ -80,6 +86,16 @@ FORBIDDEN_FILES = {
     ".ds_store", "thumbs.db", "desktop.ini"
 }
 FORBIDDEN_EXTS = {".pyc", ".pyo", ".pyd", ".swp", ".bak", ".tmp"}
+_NATIVE_BINARY_EXTS = {
+    ".exe", ".dll", ".so", ".dylib", ".pdb", ".o", ".obj", ".a", ".lib", ".msi", ".dmg", ".appimage",
+}
+_ARCHIVE_EXTS = {".zip", ".tgz", ".7z", ".whl", ".nupkg"}
+_ARCHIVE_WARN_BYTES = 1024 * 1024  # 1 MiB
+_CODE_EXTS = {
+    ".py", ".rs", ".cs", ".js", ".ts", ".jsx", ".tsx",
+    ".c", ".cc", ".cpp", ".h", ".go", ".java", ".kt", ".r", ".jl",
+}
+_WRAPPER_ALLOW = {"gradle-wrapper.jar", "maven-wrapper.jar"}
 
 PLACEHOLDER_GIT_AUTHORS = {
     "user", "admin", "administrator", "root", "ubuntu", "runner", "default", "owner", "pc", "desktop"
@@ -308,27 +324,35 @@ def audit_python_ast(path: Path, result: AuditResult, allowed_lines: Set[int] = 
 
 def audit_flake8(target: Path, result: AuditResult, scoped_lines_by_file: Dict[Path, Set[int]] = None):
     """Audit project code quality using Flake8 (optionally scoped to PR diff lines)."""
-    flake8_cfg = target / ".flake8"
+    target_resolved = target.resolve()
+    flake8_cfg = target_resolved / ".flake8"
     if not flake8_cfg.exists():
-        parent_cfg = target.parent / ".flake8"
+        parent_cfg = target_resolved.parent / ".flake8"
         if parent_cfg.exists():
             flake8_cfg = parent_cfg
 
     cmd = [sys.executable, "-m", "flake8"]
     if flake8_cfg.exists():
-        cmd.append(f"--config={flake8_cfg}")
+        cmd.append(f"--config={flake8_cfg.resolve()}")
 
     if scoped_lines_by_file is not None:
-        py_targets = [str(p) for p in scoped_lines_by_file.keys() if p.suffix.lower() == ".py" and p.exists()]
+        py_targets = []
+        for p in scoped_lines_by_file.keys():
+            if p.suffix.lower() == ".py" and p.exists():
+                try:
+                    py_targets.append(p.resolve().relative_to(target_resolved).as_posix())
+                except ValueError:
+                    py_targets.append(str(p))
         if not py_targets:
             return
         cmd.extend(py_targets)
     else:
-        cmd.append(str(target))
+        cmd.append(".")
 
     try:
         proc = subprocess.run(
             cmd,
+            cwd=str(target_resolved),
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             text=True,
@@ -347,7 +371,8 @@ def audit_flake8(target: Path, result: AuditResult, scoped_lines_by_file: Dict[P
                 if scoped_lines_by_file is not None:
                     m = re.match(r"^(.*?):(\d+):(\d+):\s*(.*)$", clean)
                     if m:
-                        fpath = Path(m.group(1)).resolve()
+                        raw_p = Path(m.group(1))
+                        fpath = raw_p.resolve() if raw_p.is_absolute() else (target_resolved / raw_p).resolve()
                         lno = int(m.group(2))
                         allowed = scoped_lines_by_file.get(fpath)
                         if allowed is not None and lno not in allowed:
@@ -378,6 +403,13 @@ def parse_unified_diff_added_lines(target: Path, diff_text: str) -> Dict[Path, S
             current_file = (target / rel_path).resolve()
             added_by_file.setdefault(current_file, set())
         elif raw_line.startswith("+++ /dev/null"):
+            current_file = None
+        elif raw_line.startswith("Binary files ") and raw_line.endswith(" differ"):
+            m_bin = re.match(r"^Binary files .+ and b/(.+) differ$", raw_line)
+            if m_bin:
+                rel_path = m_bin.group(1).strip()
+                bin_file = (target / rel_path).resolve()
+                added_by_file.setdefault(bin_file, set())
             current_file = None
         elif current_file is not None and raw_line.startswith("@@ "):
             m = hunk_re.match(raw_line)
@@ -605,9 +637,9 @@ def audit_pr_diff_invariants(
                 )
 
     # 3. Determine diff base and capture unified diff (`-U0`)
-    diff_cmd = ["git", "-C", str(target), "diff", "-U0"]
+    diff_range_args: List[str] = []
     if base_ref:
-        diff_cmd.append(base_ref)
+        diff_range_args.append(base_ref)
     else:
         # Check if there are staged or unstaged changes against HEAD; otherwise compare HEAD~1..HEAD
         wt_proc = subprocess.run(
@@ -620,9 +652,11 @@ def audit_pr_diff_invariants(
             check=False,
         )
         if (wt_proc.stdout or "").strip():
-            diff_cmd.append("HEAD")
+            diff_range_args.append("HEAD")
         else:
-            diff_cmd.extend(["HEAD~1", "HEAD"])
+            diff_range_args.extend(["HEAD~1", "HEAD"])
+
+    diff_cmd = ["git", "-C", str(target), "diff", "-U0"] + diff_range_args
 
     diff_proc = subprocess.run(
         diff_cmd,
@@ -635,6 +669,12 @@ def audit_pr_diff_invariants(
     )
     diff_text = diff_proc.stdout or ""
     added_by_file = parse_unified_diff_added_lines(target, diff_text)
+    rc_am, out_am = _run_git_text(target, ["diff", "--name-only", "--diff-filter=AM"] + diff_range_args)
+    if rc_am == 0 and out_am:
+        for rel_am in out_am.splitlines():
+            clean_am = rel_am.strip()
+            if clean_am:
+                added_by_file.setdefault((target / clean_am).resolve(), set())
     result.files_scanned = len(added_by_file)
 
     # 4. Check accidental file-mode flips (`100644 -> 100755`) & CRLF injection in touched files
@@ -666,6 +706,33 @@ def audit_pr_diff_invariants(
         fname = fpath.name.lower()
         if fname in FORBIDDEN_FILES or fpath.suffix.lower() in FORBIDDEN_EXTS or fname.startswith("scratch"):
             result.add_blocking(f"Forbidden build or scratch artifact in PR diff: `{fpath.name}`", str(fpath))
+
+        try:
+            rel_posix = fpath.resolve().relative_to(target.resolve()).as_posix()
+        except ValueError:
+            rel_posix = fpath.name
+        if (
+            fname not in _WRAPPER_ALLOW
+            and not _is_test_or_fixture_path(rel_posix)
+            and not _is_git_lfs_pointer(fpath)
+        ):
+            if _is_native_binary_path(fpath):
+                result.add_blocking(
+                    f"Compiled native binary added or modified in PR diff: `{rel_posix}`. "
+                    "Remove compiled binaries from source diffs.",
+                    str(fpath),
+                )
+            elif _is_archive_path(fpath):
+                try:
+                    arc_size = fpath.stat().st_size
+                except OSError:
+                    arc_size = 0
+                if arc_size > _ARCHIVE_WARN_BYTES:
+                    result.add_warning(
+                        f"Large archive ({arc_size / (1024 * 1024):.2f} MiB > 1 MiB) added or modified in PR diff: "
+                        f"`{rel_posix}`. Distribute large archives via Release assets or Git LFS.",
+                        str(fpath),
+                    )
 
         # Check accidental CRLF injection on text files (compare against base blob EOL)
         if fpath.suffix.lower() in content_suffixes and fpath.suffix.lower() != ".ps1":
@@ -1250,6 +1317,443 @@ def audit_qgis_plugin_invariants(target: Path, result: AuditResult, skip_qt6: bo
                 result.add_warning(f"Qt6 audit could not execute: {e}")
 
 
+def _is_test_or_fixture_path(rel_posix: str) -> bool:
+    """Return True if any parent directory segment starts with `test` or `fixture`."""
+    parts = [p.lower() for p in rel_posix.replace("\\", "/").split("/") if p]
+    for parent in parts[:-1]:
+        if parent.startswith(("test", "fixture")):
+            return True
+    return False
+
+
+def _is_git_lfs_pointer(fpath: Path) -> bool:
+    """Return True if `fpath` is a small Git LFS pointer text file."""
+    try:
+        if not fpath.is_file() or fpath.stat().st_size > 512:
+            return False
+        head = fpath.read_bytes()[:128]
+        return head.startswith(b"version https://git-lfs.github.com/spec/v1")
+    except OSError:
+        return False
+
+
+def _is_native_binary_path(fpath: Path) -> bool:
+    """Return True if `fpath` has a compiled native executable or object/library suffix."""
+    return fpath.suffix.lower() in _NATIVE_BINARY_EXTS
+
+
+def _is_archive_path(fpath: Path) -> bool:
+    """Return True if `fpath` is a compressed package/release archive (including `.tar.gz`)."""
+    name = fpath.name.lower()
+    return name.endswith(".tar.gz") or fpath.suffix.lower() in _ARCHIVE_EXTS
+
+
+def audit_tracked_binaries_and_archives(
+    target: Path,
+    platform: str,
+    all_files: List[Path],
+    result: AuditResult,
+) -> None:
+    """
+    S-1: Advisory check for tracked native compiled binaries and large (> 1 MiB) archives.
+    Uses `git ls-files -z` inside Git worktrees so gitignored build directories (`target/`,
+    `bin/`, `obj/`) never false-positive. Explicitly exempts `--platform food4rhino`,
+    `--platform skill`, Git LFS pointers, build-tool wrappers, and `test*/fixture*` paths.
+    """
+    plat = platform.lower()
+    if plat not in {"github", "qgis", "generic"}:
+        return
+
+    candidates: List[Path] = []
+    if (target / ".git").exists():
+        rc_ls, out_ls = _run_git_text(target, ["ls-files", "-z"])
+        if rc_ls == 0:
+            for rel_entry in out_ls.split("\0"):
+                if not rel_entry:
+                    continue
+                cand = (target / rel_entry).resolve()
+                if cand.is_file():
+                    candidates.append(cand)
+        else:
+            candidates = [f for f in all_files if f.is_file()]
+    else:
+        candidates = [f for f in all_files if f.is_file()]
+
+    target_resolved = target.resolve()
+    for fpath in candidates:
+        fname = fpath.name.lower()
+        if fname in _WRAPPER_ALLOW:
+            continue
+        try:
+            rel_posix = fpath.resolve().relative_to(target_resolved).as_posix()
+        except ValueError:
+            rel_posix = fpath.name
+        if _is_test_or_fixture_path(rel_posix) or _is_git_lfs_pointer(fpath):
+            continue
+
+        if _is_native_binary_path(fpath):
+            result.add_warning(
+                f"Tracked native compiled binary in repository: `{rel_posix}`. "
+                "Distribute compiled binaries via Release artifacts or Git LFS rather than source history.",
+                str(fpath),
+            )
+        elif _is_archive_path(fpath):
+            try:
+                size_bytes = fpath.stat().st_size
+            except OSError:
+                continue
+            if size_bytes > _ARCHIVE_WARN_BYTES:
+                size_mib = size_bytes / (1024 * 1024)
+                result.add_warning(
+                    f"Tracked large archive ({size_mib:.2f} MiB > 1 MiB) in repository: `{rel_posix}`. "
+                    "Distribute release archives via Release assets or Git LFS.",
+                    str(fpath),
+                )
+
+
+def _normalize_semver(raw: str) -> str:
+    """Normalize a concrete version string (strip quotes/whitespace/leading `v`); skip placeholders."""
+    val = (raw or "").strip().strip('"').strip("'").strip()
+    if not val:
+        return ""
+    if any(ch in val for ch in ("{", "}", "$")):
+        return ""
+    if re.match(r"^[vV]\d", val):
+        val = val[1:]
+    if val in {"0.0.0", "0.0.0-dev", "0.0.0.dev0"}:
+        return ""
+    return val
+
+
+def _strip_yaml_inline_comment(raw: str) -> str:
+    """Strip inline YAML comment (`# ...`) outside matching single/double quotes."""
+    s = raw.strip()
+    if not s:
+        return ""
+    if s[0] in {"'", '"'}:
+        quote = s[0]
+        end = s.find(quote, 1)
+        if end != -1:
+            return s[1:end].strip()
+        return s.strip(quote).strip()
+    s = re.split(r"\s+#", s, maxsplit=1)[0]
+    return s.strip()
+
+
+def _load_toml_file(path: Path) -> Dict:
+    """Load TOML via stdlib `tomllib` (Python 3.11+) or a minimal section-scoped fallback."""
+    try:
+        raw_text = path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return {}
+    if tomllib is not None:
+        try:
+            parsed = tomllib.loads(raw_text)
+            return parsed if isinstance(parsed, dict) else {}
+        except Exception:
+            return {}
+
+    data: Dict[str, Dict] = {}
+    section = ""
+    for line in raw_text.splitlines():
+        clean = line.strip()
+        if not clean or clean.startswith("#"):
+            continue
+        m_sec = re.match(r"^\[([^\]]+)\]\s*$", clean)
+        if m_sec:
+            section = m_sec.group(1).strip()
+            data.setdefault(section, {})
+            continue
+        if "=" in clean and section:
+            key, val = clean.split("=", 1)
+            key = key.strip()
+            val = _strip_yaml_inline_comment(val)
+            if key == "version.workspace" and val.lower() == "true":
+                data[section]["version"] = {"workspace": True}
+            elif key == "dynamic" and "version" in val:
+                data[section]["dynamic"] = ["version"]
+            elif key == "version":
+                if val.startswith("{"):
+                    data[section]["version"] = {"workspace": "workspace" in val}
+                else:
+                    data[section]["version"] = val.strip('"').strip("'")
+    return data
+
+
+def _parse_citation_cff_top_level(text: str) -> Dict[str, str]:
+    """Parse top-level YAML keys in `CITATION.cff`, recording scalar value or non-empty block marker."""
+    top_keys: Dict[str, str] = {}
+    lines = text.splitlines()
+    for idx, raw_line in enumerate(lines):
+        if not raw_line.strip() or raw_line.lstrip().startswith("#"):
+            continue
+        if raw_line[0] in {" ", "\t", "-"}:
+            continue
+        m_key = re.match(r"^([A-Za-z0-9_-]+)\s*:(.*)$", raw_line)
+        if not m_key:
+            continue
+        key = m_key.group(1).strip().lower()
+        val = _strip_yaml_inline_comment(m_key.group(2))
+        if val:
+            top_keys[key] = val
+            continue
+        # Look ahead for an indented non-comment child line (e.g. `authors:\n  - family-names: ...`)
+        has_child = False
+        for nxt in lines[idx + 1:]:
+            if not nxt.strip() or nxt.lstrip().startswith("#"):
+                continue
+            if nxt[0] in {" ", "\t"}:
+                has_child = True
+                break
+            break
+        top_keys[key] = "<block>" if has_child else ""
+    return top_keys
+
+
+def audit_manifest_version_parity(
+    target: Path,
+    platform: str,
+    all_files: List[Path],
+    result: AuditResult,
+) -> None:
+    """
+    S-2: Advisory root-level cross-manifest SemVer drift check across `pyproject.toml`,
+    `Cargo.toml`, `package.json`, `CITATION.cff`, and root (or single non-test/non-doc)
+    `metadata.txt`. Skips private JS tooling `package.json` when non-JS manifests exist,
+    Cargo virtual workspaces, dynamic versions, and `0.0.0` placeholders.
+    """
+    if platform.lower() not in {"github", "qgis", "generic"}:
+        return
+
+    versions: Dict[str, str] = {}
+    target_resolved = target.resolve()
+
+    # 1. Root pyproject.toml
+    pyproject = target / "pyproject.toml"
+    if pyproject.is_file():
+        data = _load_toml_file(pyproject)
+        proj = data.get("project") if isinstance(data.get("project"), dict) else {}
+        dyn = proj.get("dynamic", [])
+        if not (isinstance(dyn, list) and "version" in dyn):
+            raw_v = proj.get("version")
+            if not isinstance(raw_v, str):
+                tool_poetry = (
+                    data.get("tool", {}).get("poetry", {})
+                    if isinstance(data.get("tool"), dict)
+                    else data.get("tool.poetry", {})
+                )
+                if isinstance(tool_poetry, dict):
+                    raw_v = tool_poetry.get("version")
+            if isinstance(raw_v, str):
+                norm_v = _normalize_semver(raw_v)
+                if norm_v:
+                    versions["pyproject.toml"] = norm_v
+
+    # 2. Root Cargo.toml (skip virtual [workspace] without [package] and version.workspace = true)
+    cargo = target / "Cargo.toml"
+    if cargo.is_file():
+        data = _load_toml_file(cargo)
+        pkg = data.get("package")
+        if isinstance(pkg, dict):
+            raw_v = pkg.get("version")
+            if isinstance(raw_v, str):
+                norm_v = _normalize_semver(raw_v)
+                if norm_v:
+                    versions["Cargo.toml"] = norm_v
+
+    # 3. Root CITATION.cff
+    citation = target / "CITATION.cff"
+    if citation.is_file():
+        try:
+            cff_keys = _parse_citation_cff_top_level(citation.read_text(encoding="utf-8", errors="replace"))
+        except OSError:
+            cff_keys = {}
+        raw_v = cff_keys.get("version", "")
+        if raw_v and raw_v != "<block>":
+            norm_v = _normalize_semver(raw_v)
+            if norm_v:
+                versions["CITATION.cff"] = norm_v
+
+    # 4. Root metadata.txt OR single non-test/non-doc nested metadata.txt
+    meta_candidates: List[Path] = []
+    root_meta = target / "metadata.txt"
+    if root_meta.is_file():
+        meta_candidates = [root_meta]
+    else:
+        for fpath in all_files:
+            if fpath.name.lower() != "metadata.txt" or not fpath.is_file():
+                continue
+            try:
+                rel_p = fpath.resolve().relative_to(target_resolved).as_posix()
+            except ValueError:
+                continue
+            parent_parts = [p.lower() for p in rel_p.split("/")[:-1]]
+            if any(p.startswith(("test", "fixture", "doc", "example", "sample")) for p in parent_parts):
+                continue
+            meta_candidates.append(fpath)
+    if len(meta_candidates) == 1:
+        meta_path = meta_candidates[0]
+        cp = configparser.ConfigParser(interpolation=None)
+        try:
+            cp.read(str(meta_path), encoding="utf-8")
+            if cp.has_option("general", "version"):
+                norm_v = _normalize_semver(cp.get("general", "version"))
+                if norm_v:
+                    rel_meta = meta_path.resolve().relative_to(target_resolved).as_posix()
+                    versions[rel_meta] = norm_v
+        except (OSError, configparser.Error) as exc:
+            _ = exc
+
+    # 5. Root package.json (skip `"private": true` JS tooling when non-JS manifests exist)
+    pkg_json = target / "package.json"
+    if pkg_json.is_file():
+        try:
+            pj_data = json.loads(pkg_json.read_text(encoding="utf-8", errors="replace"))
+        except (OSError, ValueError):
+            pj_data = None
+        if isinstance(pj_data, dict):
+            is_private = pj_data.get("private") is True
+            raw_v = pj_data.get("version")
+            has_non_js = len(versions) > 0
+            if isinstance(raw_v, str) and not (is_private and has_non_js):
+                norm_v = _normalize_semver(raw_v)
+                if norm_v:
+                    versions["package.json"] = norm_v
+
+    if len(versions) >= 2 and len(set(versions.values())) >= 2:
+        summary = ", ".join(f"{k}={v}" for k, v in versions.items())
+        result.add_warning(
+            f"Cross-manifest SemVer version drift detected across root manifests ({summary}). "
+            "Synchronize manifest versions before releasing if these packages ship together.",
+            str(target),
+        )
+
+
+def audit_citation_and_academic_readiness(
+    target: Path,
+    platform: str,
+    all_files: List[Path],
+    academic: bool,
+    result: AuditResult,
+) -> None:
+    """
+    S-3: (a) Whenever root `CITATION.cff` exists on `github`/`generic`/`qgis`, validate CFF v1.2.0
+    required keys (`cff-version`, `message`, `title`, `authors`) as Advisory;
+    (b) ONLY when opt-in `--academic` is passed (strictly Advisory): check `CITATION.cff`,
+    `CONTRIBUTING.md`, code-conditioned CI & tests (`has_code_files == True` only),
+    and print neutral factual git commit-span telemetry.
+    """
+    if platform.lower() not in {"github", "generic", "qgis"}:
+        return
+
+    cff_path = target / "CITATION.cff"
+    if cff_path.is_file():
+        try:
+            cff_keys = _parse_citation_cff_top_level(cff_path.read_text(encoding="utf-8", errors="replace"))
+        except OSError:
+            cff_keys = {}
+        required_cff = ("cff-version", "message", "title", "authors")
+        missing_cff = [k for k in required_cff if not cff_keys.get(k)]
+        if missing_cff:
+            result.add_warning(
+                f"`CITATION.cff` is missing required CFF v1.2.0 key(s): {', '.join(missing_cff)}.",
+                str(cff_path),
+            )
+
+    if not academic:
+        return
+
+    if not cff_path.is_file():
+        result.add_warning(
+            "Academic/FAIR advisory: missing root `CITATION.cff` (CFF v1.2.0 citation metadata).",
+            str(target),
+        )
+
+    has_contributing = any(
+        (target / rel).is_file()
+        for rel in (
+            "CONTRIBUTING.md",
+            "CONTRIBUTING.rst",
+            "contributing.md",
+            ".github/CONTRIBUTING.md",
+            "docs/CONTRIBUTING.md",
+        )
+    )
+    if not has_contributing:
+        result.add_warning(
+            "Academic/FAIR advisory: missing `CONTRIBUTING.md` contributor and governance guide.",
+            str(target),
+        )
+
+    target_resolved = target.resolve()
+    has_code_files = any(f.is_file() and f.suffix.lower() in _CODE_EXTS for f in all_files)
+    if has_code_files:
+        gh_wf_dir = target / ".github" / "workflows"
+        has_ci = (
+            (gh_wf_dir.is_dir() and any(
+                p.is_file() and p.suffix.lower() in {".yml", ".yaml"} for p in gh_wf_dir.iterdir()
+            ))
+            or (target / ".gitlab-ci.yml").is_file()
+            or (target / ".circleci" / "config.yml").is_file()
+            or (target / "azure-pipelines.yml").is_file()
+        )
+        if not has_ci:
+            result.add_warning(
+                "Academic/FAIR advisory: code repository lacks automated CI workflow "
+                "(`.github/workflows/*.yml`, `.github/workflows/*.yaml`, or `.gitlab-ci.yml`).",
+                str(target),
+            )
+
+        has_tests = False
+        for fpath in all_files:
+            if not fpath.is_file():
+                continue
+            try:
+                rel_p = fpath.resolve().relative_to(target_resolved).as_posix()
+            except ValueError:
+                rel_p = fpath.name
+            parts_low = [p.lower() for p in rel_p.split("/")]
+            fname_low = parts_low[-1]
+            if any(p in {"test", "tests"} for p in parts_low[:-1]):
+                has_tests = True
+                break
+            if (
+                fname_low.startswith("test_")
+                or fname_low.endswith(("_test.py", "_test.go", "_test.rs", ".test.js", ".test.ts",
+                                       ".spec.js", ".spec.ts", "tests.cs", "test.cs", "test.java"))
+            ):
+                has_tests = True
+                break
+            if fpath.suffix.lower() == ".rs" and "src" in parts_low[:-1]:
+                try:
+                    rs_txt = fpath.read_text(encoding="utf-8", errors="ignore")
+                except OSError:
+                    rs_txt = ""
+                if "#[test]" in rs_txt or "#[cfg(test)]" in rs_txt:
+                    has_tests = True
+                    break
+        if not has_tests:
+            result.add_warning(
+                "Academic/FAIR advisory: code repository lacks a discoverable automated test suite "
+                "(`tests/`, `test/`, `*_test.go`, or `#[test]` in `src/`).",
+                str(target),
+            )
+
+    # Neutral factual git commit-span telemetry (zero hardcoded thresholds)
+    if (target / ".git").exists():
+        rc_log, out_log = _run_git_text(target, ["log", "--format=%at"])
+        if rc_log == 0 and out_log.strip():
+            ts_vals = [int(tok) for tok in out_log.splitlines() if tok.strip().isdigit()]
+            if ts_vals:
+                min_dt = datetime.fromtimestamp(min(ts_vals), tz=timezone.utc).date()
+                max_dt = datetime.fromtimestamp(max(ts_vals), tz=timezone.utc).date()
+                span_days = (max_dt - min_dt).days
+                print(
+                    f"📊 Git history telemetry: {len(ts_vals)} commit(s) across {span_days} day(s) "
+                    f"[{min_dt.isoformat()} -> {max_dt.isoformat()}]"
+                )
+
+
 def run_audit(
     target_dir: str,
     platform: str = "generic",
@@ -1257,6 +1761,7 @@ def run_audit(
     skip_qt6: bool = False,
     base_ref: str = "",
     pr_body_path: str = "",
+    academic: bool = False,
 ) -> AuditResult:
     target = Path(target_dir).resolve()
     result = AuditResult()
@@ -1284,6 +1789,8 @@ def run_audit(
         "__pycache__",
         "dist",
         "build",
+        "target",
+        "obj",
         ".idea",
         ".vscode",
         ".venv",
@@ -1390,6 +1897,12 @@ def run_audit(
                 result.add_blocking("Missing LICENSE. GitHub platform profile requires an OSI-style LICENSE file.")
             else:
                 result.add_warning("Missing LICENSE file.")
+
+    # 7. Tracked binaries/archives (S-1), root manifest SemVer parity (S-2), and CITATION/academic FAIR (S-3)
+    if platform.lower() in {"github", "qgis", "generic"}:
+        audit_tracked_binaries_and_archives(target, platform, all_files, result)
+        audit_manifest_version_parity(target, platform, all_files, result)
+        audit_citation_and_academic_readiness(target, platform, all_files, academic, result)
 
     return result
 
@@ -1921,6 +2434,14 @@ def main():
     )
     parser.add_argument("--skip-flake8", action="store_true", help="Skip Flake8 code quality audit")
     parser.add_argument("--skip-qt6", action="store_true", help="Skip Qt6 / QGIS 4 forward-compatibility AST scan")
+    parser.add_argument(
+        "--academic",
+        action="store_true",
+        help=(
+            "Emit opt-in FAIR / research-release advisories "
+            "(CITATION.cff, CONTRIBUTING, code-conditioned CI/tests, neutral git-span telemetry)"
+        ),
+    )
     args = parser.parse_args()
 
     if args.init_pr_body:
@@ -1938,6 +2459,7 @@ def main():
         skip_qt6=args.skip_qt6,
         base_ref=args.base_ref,
         pr_body_path=args.pr_body,
+        academic=args.academic,
     )
 
     print("\n" + "=" * 70)
