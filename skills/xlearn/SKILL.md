@@ -20,23 +20,7 @@ Red failure modes prevented:
 
 ## 1. Elastic Recursive Cascade (`Tier 0 → Tier 1 L1+L2 → Tier 2 → Optional Tier 3 Sub-Shards`)
 
-```mermaid
-%%{init: {'theme': 'neutral'}}%%
-flowchart TD
-    subgraph Canvas [" "]
-        In["Post-Session Findings (/xlearn)"] --> Sieve{"/xlaya + 5-Gate Falsification Sieve"}
-        Sieve -->|"100% Domain-Agnostic Agent Law (+ Blind Critic)"| T0["Tier 0 (Tier B Consent Gate): Global /x* Skills & UL-01..UL-08"]
-        Sieve -->|"Cross-Workspace Code / Vision / CAD / FALS-* Pattern"| T1["Tier 1 (Tier A Autonomous): COMPOUND_LEARNING_PLAYBOOK.md (L1 + L2 < 35 KB LF)"]
-        Sieve -->|"Specialized Domain Pattern"| T2["Tier 2 (Tier A Autonomous): Domain Playbooks (< 35 KB LF)"]
-        T1 --> T2
-        T2 -->|"Domain Playbook Nearing 35 KB Ceiling"| T3["Optional Tier 3 (Tier A Autonomous): Domain Sub-Shards (< 35 KB LF)"]
-        T1 --> Sync["Auto-Closure: audit_workspace_docs.py --federated + SHA-256 Mirror"]
-        T2 --> Sync
-        T3 --> Sync
-    end
-    classDef default fill:#ffffff,stroke:#475569,color:#0f172a,stroke-width:1px
-    style Canvas fill:#ffffff,stroke:#cbd5e1,stroke-width:1.5px,color:#0f172a
-```
+`Post-Session Findings (/xlearn)` → `/xlaya + 5-Gate Sieve` → `Tier 0 (Tier B Consent Gate: Global /x* & UL-01..UL-08)` | `Tier 1 (Tier A: COMPOUND_LEARNING_PLAYBOOK.md L1+L2 < 35 KB LF)` → `Tier 2 (Domain Playbooks < 35 KB LF)` → `Optional Tier 3 (Sub-Shards < 35 KB LF)` → `Auto-Closure (audit_workspace_docs.py --federated + SHA-256 Mirror)`
 
 - **`Tier 0` (Consent-Gated Global Skills — Tier B)**: Canonical owners are `UL-01..UL-08` in [`deep_audit_protocol.md`](../xboost/references/deep_audit_protocol.md) and `<GLOBAL_SKILLS_ROOT>/*/SKILL.md`. Only 100% domain-agnostic agent-process laws passing the 5-Step Sieve + Blind Critic may be proposed (report-first; explicit user approval required before landing via [`/xcreate-skill`](../xcreate-skill/SKILL.md) `Mode C`).
 - **`Tier 1` (Autonomous Elastic `L1` Hub + `L2` Shards — Tier A)**: Keep `COMPOUND_LEARNING_PLAYBOOK.md` (`== docs/COMPOUND_LEARNING_PLAYBOOK.md`) single-file while `< 35 KB`; approaching `35 KB`, split into an **`L1` Router Hub** (`≤ 15 KB`, `≤ 200` lines) + **`L2` Domain Shards** (`playbooks/*.md` == `docs/playbooks/*.md`, each `< 35 KB` LF):
@@ -57,7 +41,7 @@ Mode A/B skill authoring, standalone audits, or landing approved Tier B edits �
 ## 2. Two-Tier Execution Protocol (`Tier A` vs. `Tier B`)
 
 ### Tier A: Autonomous Playbook Ratchet + Built-In `/xsync --federated` Closure
-1. **Step 1 — Cross-Shard Triage ([`/xlaya`](../xlaya/SKILL.md) Pre-Filter)**: Extract `Where to Look`, `Opportunity`, `Risk / Trap (FALS-*) & Safe Fix`, and `Compact Proof Receipts` (`Before → After`). When `/xlaya` is available, run [`../xlaya/scripts/laya_triage.py`](../xlaya/scripts/laya_triage.py) (or `xlaya_triage` MCP) across `L1` + `L2` shards: use **`--mode shortlist --profile nano`** (fast pure-Python) to merge into existing `PAT-*/OPT-*/FALS-*/GOV-*` rows, and **`--mode contradiction --profile auto`** (never `nano`, which disables Stage 1 ModernBERT NLI) to catch stale or conflicting metrics.
+1. **Step 1 — Direct Read vs. Cross-Shard Triage ([`/xlaya`](../xlaya/SKILL.md) Pre-Filter)**: Extract `Where to Look`, `Opportunity`, `Risk / Trap (FALS-*) & Safe Fix`, and `Compact Proof Receipts` (`Before → After`). Read Playbook shards directly when the target shard(s) fit cleanly in single-read windows (`< 35 KB` Bucket 1 ceiling below the `46,080 B` `read_file` cap); on large multi-shard corpora, prefer warm **`xlaya_triage` MCP** first (CLI [`../xlaya/scripts/laya_triage.py`](../xlaya/scripts/laya_triage.py) fallback) using a single **`contradiction --profile auto`** pass for stale/conflicting metrics (never `nano`, which disables Stage 1 ModernBERT NLI) or `shortlist --profile nano` for fast pure-Python duplicate discovery.
 2. **Step 2 — Update Owning `L2` Shard / `L1` Hub & Tier 2–3 Playbooks**: Apply surgical `edit_file` updates, keeping `L1` quick-trigger rows/counts synced, splitting any Tier 2 playbook nearing `35 KB` into optional Tier 3 sub-shards, every file `< 35 KB` UTF-8 LF (`0` CRLF), and root ↔ `docs/` byte-identical.
 3. **Step 3 — Strict Opt-In [`/xobsidian`](../xobsidian/SKILL.md) Ratchet**: Without `/xobsidian`, never touch any vault. With `/xobsidian`, mint/update `#tier/method`, `#tier/asset`, or `#tier/package` notes + `Hub - *.md` tables (`≥ 2` Hub/Peer links + `≥ 2` Cross-Domain Bridges; `BROKEN=0`, `ORPHANS=0`, `DUP_NEIGHBOR_GROUPS=0`).
 4. **Step 4 — Built-In [`/xsync`](../xsync/SKILL.md) `--federated` Closure**: Run [`../xsync/scripts/audit_workspace_docs.py`](../xsync/scripts/audit_workspace_docs.py) `--federated` to verify `0` broken links, `0` raw LaTeX macros, and `100%` SHA-256 mirror parity.
@@ -67,9 +51,9 @@ Every candidate global-skill rule must pass **all 5 steps BEFORE presenting any 
 
 1. **Agent-Process Law vs. Domain-Equation Inversion**: Global `/x*` skills govern how the agent investigates, plans, verifies, and orchestrates — never domain equations or solver textbooks. Ask what agent-process flaw allowed the bug and whether an existing `UL-01..UL-08` probe already catches it.
 2. **Global CLI Script Ban**: Never add domain scripts into `<GLOBAL_SKILLS_ROOT>/<skill>/scripts/*.py`; global scripts operate strictly on universal primitives (`.md`, `.json`, `.pdf`, `git`, Python AST, transcripts).
-3. **Anti-Confirmation-Bias Counter-Paradigm Stress Test (`∀` Non-Breakage vs. `∃` Happy-Path Trap)**: If *any* legitimate paradigm breaks (`∃ valid_paradigm : breaks`), **prune to Tier 1–3 Playbooks**. Every candidate must survive all **5 Counter-Paradigm Stress Checks** in the canonical SSOT [`universal_law_gates.md`](../xcreate-skill/references/universal_law_gates.md) (`§2`, covering regularization/Pareto, solver differentiability, lazy DAGs/lossy serialization, `O(1)` prefix/tree aggregates, and transient readiness / `UL-01..UL-08` non-duplication).
+3. **Anti-Confirmation-Bias Counter-Paradigm Stress Test (`∀` Non-Breakage vs. `∃` Happy-Path Trap)**: If *any* legitimate paradigm breaks (`∃ valid_paradigm : breaks`), **prune to Tier 1–3 Playbooks**. Every candidate must survive all **Counter-Paradigm Stress Checks** in the canonical SSOT [`universal_law_gates.md`](../xcreate-skill/references/universal_law_gates.md) (`§2`, covering regularization/Pareto, solver differentiability, lazy DAGs/lossy serialization, `O(1)` prefix/tree aggregates, transient readiness / `UL-01..UL-08` non-duplication, adaptive model effort & harness autonomy, and transient vs. deterministic failure/loop bounds).
 4. **Mandatory Pre-Proposal Blind Critic Gate (`Maker ≠ Checker` BEFORE Chat Suggestion) & Zero-Upgrade Outcome**:
-   - Whenever subagents or swarm peers are available — **even on *"suggest only, don't edit yet"* prompts** — dispatch an independent **Blind Counter-Domain Critic** via `invoke_subagent` (`TypeName="research"`, [`/xultra`](../xultra/SKILL.md)) or peer **`@verifier`** when running inside an active `/swarm`, **BEFORE** presenting suggestions to the user.
+   - Whenever subagents or swarm peers are available — **even on *"suggest only, don't edit yet"* prompts** — dispatch an independent **Refutation-First Blind Counter-Domain Critic** via `invoke_subagent` (`TypeName="research"`, `Model="inherit"`, [`/xultra`](../xultra/SKILL.md)) or peer **`@verifier`** inside an active `/swarm` (spawning workers via `swarm{action:"add"}` with `model` unset, never `invoke_subagent`; Wave 1 distillers follow Stop-When-Done once scoped checks pass), **BEFORE** presenting suggestions to the user.
    - Treat **`"0 Global Skill Upgrades Needed — Current Universal Laws Are Already Complete (Ratcheted to Tier 1–3 Playbooks Only)"`** as a first-class outcome.
 5. **Mandatory Pruned Ledger, 3-Domain Proof & Consent Boundary**:
    - Present the **`PRUNED FROM GLOBAL SKILLS — Routed to Tier 1–3 Playbooks or Covered by Existing UL`** ledger **first** in chat (exact counter-domain failure reason + target Playbook section).
@@ -79,7 +63,7 @@ Every candidate global-skill rule must pass **all 5 steps BEFORE presenting any 
 
 ## 3. 5-Gate Falsification & 9-Point Math Boundary SSOT
 
-The canonical **5-Gate Universal Law Falsification Protocol** (Domain-Jargon Strip → 3-Domain Stress Test → 9-Point Math Audit → YAGNI/No-Op Filter → SSOT Pointer-Over-Paste) and **Gate 3 9-Point Mathematical & Regime Boundary Table** live in one shared SSOT: **[`universal_law_gates.md`](../xcreate-skill/references/universal_law_gates.md)**. Load on demand during Tier B evaluations (runtime `UL-01..UL-08` probes live in [`deep_audit_protocol.md`](../xboost/references/deep_audit_protocol.md)).
+Load **[`universal_law_gates.md`](../xcreate-skill/references/universal_law_gates.md)** on demand during Tier B evaluations for the canonical 5-Gate Protocol, Counter-Paradigm Stress Checks (`§2`), and Gate 3 9-Point Boundary Table (runtime `UL-01..UL-08` probes live in [`deep_audit_protocol.md`](../xboost/references/deep_audit_protocol.md)).
 
 ---
 
@@ -88,9 +72,9 @@ The canonical **5-Gate Universal Law Falsification Protocol** (Domain-Jargon Str
 | Chained Command | Execution Synergy |
 | :--- | :--- |
 | **`/xboost /xlearn`** | Run [`/xboost`](../xboost/SKILL.md) Phases 1–4, then distill verified root causes, AST/grep signatures, and `Before → After` receipts into Playbooks with built-in `--federated` sync. |
-| **`/xlearn /xultra`** | Dispatch Playbook/Skill Distillers + Blind Counter-Domain Critic (`invoke_subagent` `TypeName="research"` or peer `@verifier` inside an active `/swarm`) across `Archetypes A × B × C`, verifying `< 35 KB` budgets & SHA-256 mirrors. |
+| **`/xlearn /xultra`** | Dispatch Playbook/Skill Distillers (Wave 1 Stop-When-Done) + Refutation-First Blind Counter-Domain Critic (`invoke_subagent` `TypeName="research"`, `Model="inherit"` or active-`/swarm` `swarm{action:"add"}` with `tasks:[...]`, `workspace:"share"`, `model` unset → peer `@verifier`) across `Archetypes A × B × C`, verifying `< 35 KB` budgets & SHA-256 mirrors. |
 | **`/xdeep-research /xlearn`** | Harvest upstream PR/governance (`GOV-*`) or domain precedents via [`/xdeep-research`](../xdeep-research/SKILL.md) and ratchet verified rows into Playbooks. |
-| **`/xlearn /xlaya`** | Run [`/xlaya`](../xlaya/SKILL.md) across `L1`/`L2` and Tier 2–3 Playbooks: **`--mode shortlist --profile nano`** (zero-torch duplicate scan) and **`--mode contradiction --profile auto`** (Stage 1 ModernBERT NLI drift check; never `nano`). |
+| **`/xlearn /xlaya`** | Direct-read shards fitting `< 35 KB` single-read windows; on large multi-shard corpora prefer warm `xlaya_triage` MCP first (CLI fallback) with **`contradiction --profile auto`** (never `nano`) for drift and `shortlist --profile nano` for duplicate discovery. |
 | **`/xlearn /xobsidian`** *(Strict Opt-In)* | Pair Playbook updates with [`/xobsidian`](../xobsidian/SKILL.md) atomic notes and 1-line Graph Integrity Gate (`BROKEN=0`, `ORPHANS=0`, `DUP_NEIGHBOR_GROUPS=0`). |
 | **`/xlearn /xcreate-skill`**, **`/xlearn /xpublish`** | Apply user-approved Tier B edits via [`/xcreate-skill`](../xcreate-skill/SKILL.md) (`Mode C`) and validate via [`/xpublish`](../xpublish/SKILL.md) (`audit_engine.py --platform skill`). |
 | **`/xbrief /xlearn`**, **`/xplan /xlearn`**, **`/xocr /xlearn`**, **`/xmouse /xlearn`** | Ground briefing/planning in Playbooks, or ratchet OCR (`Tier 1B`) and GUI (`Tier 1C`) discoveries at session end. |
@@ -98,9 +82,8 @@ The canonical **5-Gate Universal Law Falsification Protocol** (Domain-Jargon Str
 
 ---
 
-## 5. Completion Rubric
+## 5. Exit Gates
 
-- [ ] **Elastic Cascade Routing**: Classified into `Tier 0` (Consent-Gated Global), `Tier 1` (`L1`+`L2` shards), `Tier 2` (Domain Playbooks), and/or `Optional Tier 3` (Domain Sub-Shards).
-- [ ] **5-Column Schema & `< 35 KB` LF**: Full rows only in owning `L2`/`Tier 3` shard (no hub prose duplication); each file `< 35 KB` UTF-8 LF.
-- [ ] **Built-In `/xsync --federated`**: Root ↔ `docs/` SHA-256 parity verified and `audit_workspace_docs.py --federated` exits `0`.
-- [ ] **Tier B 5-Step Sieve & Blind Critic**: Ran Blind Counter-Domain Critic *before* chat suggestions and presented Pruned Ledger first.
+- [ ] **Cascade & `< 35 KB` LF**: Routed into `Tier 0–3` with full rows strictly in owning `L2`/`Tier 3` shards (`0` hub prose paste, `< 35 KB` UTF-8 LF).
+- [ ] **`--federated` Closure**: Root ↔ `docs/` SHA-256 mirror parity and `audit_workspace_docs.py --federated` exit `0`.
+- [ ] **Tier B Pre-Proposal Gate**: Refutation-First Blind Critic ran *before* chat suggestions (`Model="inherit"` / active `/swarm` `@verifier`), Pruned Ledger shown first, and explicit user consent obtained before any global skill edit.

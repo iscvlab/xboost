@@ -13,7 +13,7 @@ Prepare a seamless, zero-loss transition from a compacted or ending conversation
 This skill performs a three-way bridge:
 1. **Doc Sync Verification**: Ensures decisions made in this session are committed to documentation before exiting.
 2. **Strategic Options Formulation**: Analyzes active roadmaps to offer orthogonal, roadmap-grounded next-step paths.
-3. **Pristine Kickoff Prompt Generation**: Assembles a self-contained prompt block containing locked invariants, active file paths, and task-matched XBoost `/x...` slash commands ([`/xbrief`](../xbrief/SKILL.md), [`/xplan`](../xplan/SKILL.md), [`/xdeep-research`](../xdeep-research/SKILL.md), [`/xlaya`](../xlaya/SKILL.md), [`/xobsidian`](../xobsidian/SKILL.md), [`/xboost`](../xboost/SKILL.md), [`/xlearn`](../xlearn/SKILL.md), [`/xultra`](../xultra/SKILL.md), `/goal`) for the new chat.
+3. **Pristine Kickoff Prompt Generation**: Assembles a self-contained prompt block containing locked invariants, active file paths, falsified dead ends, and task-matched `/x*` slash commands ([`/xbrief`](../xbrief/SKILL.md), [`/xplan`](../xplan/SKILL.md), [`/xdeep-research`](../xdeep-research/SKILL.md), [`/xlaya`](../xlaya/SKILL.md), [`/xobsidian`](../xobsidian/SKILL.md), [`/xboost`](../xboost/SKILL.md), [`/xsync`](../xsync/SKILL.md), [`/xlearn`](../xlearn/SKILL.md), [`/xcreate-skill`](../xcreate-skill/SKILL.md), [`/xpublish`](../xpublish/SKILL.md), [`/xultra`](../xultra/SKILL.md), `/swarm`, `/goal`) for the new chat.
 
 Portable across any AI coding agent (cloud, IDE, CLI, or local LLM) across Windows, macOS, and Linux.
 
@@ -36,15 +36,7 @@ Red failure modes to prevent:
 
 ## When Not to Use
 
-| Need | Use Instead |
-| :--- | :--- |
-| Check current context compaction round or memory health | [`/xcontext`](../xcontext/SKILL.md) |
-| Deep multi-file document synchronization sweep | [`/xsync`](../xsync/SKILL.md) |
-| Create an implementation plan inside an active session | [`/xplan`](../xplan/SKILL.md) |
-| Run primary-source or 5-wave deep research | [`/xdeep-research`](../xdeep-research/SKILL.md) |
-| Author or distill a skill | [`/xcreate-skill`](../xcreate-skill/SKILL.md) |
-| Ratchet session bug/optimization patterns into Playbooks or evolve universal laws | [`/xlearn`](../xlearn/SKILL.md) |
-| Regular task briefing inside an active chat | [`/xbrief`](../xbrief/SKILL.md) |
+Context health → [`/xcontext`](../xcontext/SKILL.md) • Mid-session doc sync → [`/xsync`](../xsync/SKILL.md) • Active-session planning → [`/xplan`](../xplan/SKILL.md) • Deep research → [`/xdeep-research`](../xdeep-research/SKILL.md) • Skill authoring → [`/xcreate-skill`](../xcreate-skill/SKILL.md) • Playbook ratchet → [`/xlearn`](../xlearn/SKILL.md) • Active-chat briefing → [`/xbrief`](../xbrief/SKILL.md).
 
 ---
 
@@ -55,9 +47,10 @@ Red failure modes to prevent:
 Before formulating the next session's work, verify that the current conversation's outputs are safely recorded on disk:
 
 1. Check `git status --short` (or recent file edits) to identify modified, untracked, or staged files.
-2. Verify that active documentation accurately reflects the latest decisions made in this session (and check for any forked duplicate `RESEARCH_*.md` files in `docs/`).
-3. If documents were edited or quantitative metrics/schemas were recalculated, confirm that [`/xsync`](../xsync/SKILL.md) (or [`/xlearn`](../xlearn/SKILL.md) for Playbook updates) verification has been completed (and if [`/xobsidian`](../xobsidian/SKILL.md) was used in the session—or if `<artifactDir>/scratch/xboost_state.md` lists any `DIRTY_IN_SESSION` vault notes—confirm those notes are synced and pass `BROKEN=0, ORPHANS=0, DUP_NEIGHBOR_GROUPS=0`).
-4. *Sync Guard (Strictly Read-Only)*: Advise the user if uncommitted or unsynced state exists (e.g., recommend running [`/xsync`](../xsync/SKILL.md))—**never edit workspace files inside `/xkickoff`**.
+2. **Active `/swarm` Settlement Check**: If a `/swarm` is active, inspect `swarm{action:"status"}` to confirm any `workspace:"share"` / `"branch"` worker changes are landed/merged (coordinator `git status` alone misses unlanded worker workspaces), settle/clean up helpers, and verify an unaddressed `[done] <summary>` (no `@`) is posted before ending the session ([`/xultra`](../xultra/SKILL.md)). Likewise check any isolated team project directory (e.g., from `/teamwork`) for outputs not yet landed back into the repo.
+3. Verify that active documentation accurately reflects the latest decisions made in this session (and check for any forked duplicate `RESEARCH_*.md` files in `docs/`).
+4. **State & Vault Parity (`xboost_state.md`)**: If documents or quantitative metrics/schemas changed, confirm [`/xsync`](../xsync/SKILL.md) (or [`/xlearn`](../xlearn/SKILL.md) for Playbooks) completed. If `<artifactDir>/scratch/xboost_state.md` exists, read it to (a) confirm any `DIRTY_IN_SESSION` [`/xobsidian`](../xobsidian/SKILL.md) vault notes are synced (`BROKEN=0, ORPHANS=0, DUP_NEIGHBOR_GROUPS=0`), and (b) carry forward active `Goal Contract`, canonical `RESEARCH_<TOPIC>.md`, pinned `Ratchet_Suite(1..t)`, and **falsified dead ends** into Step 3 so the fresh session never repeats disproven hypotheses.
+5. *Sync Guard (Strictly Read-Only)*: Advise the user if uncommitted, unlanded `/swarm`, unlanded team-directory, or unsynced state exists (e.g., recommend running [`/xsync`](../xsync/SKILL.md) or landing worker workspaces)—**never edit workspace files inside `/xkickoff`**.
 
 ---
 
@@ -87,7 +80,7 @@ Determine which path applies based on how the user invoked `/xkickoff` (or `/kic
 ### Step 3: Pristine Kickoff Prompt Synthesis & Smart Command Selector
 
 #### A. Task-Smart Recommended Execution Command Selector
-Select the exact `/x...` slash command pipeline for the bottom of the Kickoff Prompt based on the next session's workload (avoiding unnecessary PyTorch cold-start when files are already pinned, while activating [`/xlaya`](../xlaya/SKILL.md) whenever semantic triage or contradiction hunting is needed):
+Select the exact `/x*` slash command pipeline for the bottom of the Kickoff Prompt based on the next session's workload (keeping pinned-file builds lean, while activating [`/xlaya`](../xlaya/SKILL.md) when unpinned corpora exceed the single-read or 8-file briefing window or need semantic contradiction sweeps):
 
 | Next Session Task Archetype | Recommended Command Line to Generate |
 | :--- | :--- |
@@ -96,10 +89,14 @@ Select the exact `/x...` slash command pipeline for the bottom of the Kickoff Pr
 | **Primary-Source API / Formula / DB Lookup → Implementation** | [`/xbrief`](../xbrief/SKILL.md) `"[2-3 Word Title]"` [`/xdeep-research`](../xdeep-research/SKILL.md) [`/xboost`](../xboost/SKILL.md) `/goal` |
 | **Multi-File Doc Sync / Semantic Conflict Audit** | [`/xbrief`](../xbrief/SKILL.md) `"[2-3 Word Title]"` [`/xsync`](../xsync/SKILL.md) [`/xlaya`](../xlaya/SKILL.md) |
 | **Post-Session Compound Learning / Playbook Ratchet** | [`/xbrief`](../xbrief/SKILL.md) `"[2-3 Word Title]"` [`/xlearn`](../xlearn/SKILL.md) [`/xlaya`](../xlaya/SKILL.md) |
-| **Large Unpinned Corpus / Deep Research / Dataset Triage** | [`/xdeep-research`](../xdeep-research/SKILL.md) [`/xlaya`](../xlaya/SKILL.md) `"[2-3 Word Title]"` [`/xboost`](../xboost/SKILL.md) `/goal` *(or `/xbrief /xlaya`)* |
-| **Elastic Cognitive Swarm / Orthogonal K-Vector Tournament / Evolutionary Ratchet Loop** | Append [`/xultra`](../xultra/SKILL.md) (e.g., `/xbrief "[2-3 Word Title]" /xboost /xultra /goal` or `/xdeep-research /xboost /xultra /goal`) |
-| **Collaborative Multi-Area Build / Parallel Workstreams** *(Peer handoffs & isolated workspaces)* | Lead with `/swarm` (e.g., `/swarm /xbrief "[2-3 Word Title]" /xboost /xultra /goal`) |
+| **Large Unpinned Corpus / Deep Research / Dataset Triage** | [`/xbrief`](../xbrief/SKILL.md) `"[2-3 Word Title]"` [`/xdeep-research`](../xdeep-research/SKILL.md) [`/xlaya`](../xlaya/SKILL.md) [`/xboost`](../xboost/SKILL.md) `/goal` *(or `/xbrief "[2-3 Word Title]" /xlaya`)* |
+| **Release Pre-Flight / Upstream PR / Global Skill Landing** | [`/xbrief`](../xbrief/SKILL.md) `"[2-3 Word Title]"` [`/xpublish`](../xpublish/SKILL.md) *(or [`/xcreate-skill`](../xcreate-skill/SKILL.md) for Tier B / Mode A–B)* |
+| **Multi-Vector / Sharded / Ratchet Compute Strategy** *(Tiers 2–3)* | Append [`/xultra`](../xultra/SKILL.md) (e.g., `/xbrief "[2-3 Word Title]" /xboost /xultra /goal` or `/xdeep-research /xboost /xultra /goal`) |
+| **Collaborative Multi-Area Build / Parallel Workstreams** *(Tier 4 peer handoffs & isolated workspaces)* | Lead with `/swarm` (e.g., `/swarm /xbrief "[2-3 Word Title]" /xboost /xultra /goal`) |
 | **Any Task Reading or Ratcheting Second Brain Knowledge** | Append [`/xobsidian`](../xobsidian/SKILL.md) (e.g., `/xbrief "[2-3 Word Title]" /xboost /xobsidian /goal`) |
+| **Multi-Milestone Long-Horizon Campaign** *(Tier 5, hours–days)* | `/teamwork <goal>` + the **Portable Team Contract** below (never combined with `/swarm` or `/goal`; prefix `[skip-interview]` only when every decision is locked) |
+
+**Portable Team Contract** *(Tier 5 only — team agents load no global skills, so every rule must live in the prompt)*: (1) **Workspace & Land-Back**: target path and how outputs return to the repo; (2) **Shared Seam Header**: frozen interfaces, schemas, unit bridges, `[FROZEN]`/`[DEFERRED]` zones; (3) **Allowed Dependencies**: permitted libraries/datasets (the strictest integrity mode bans third-party libraries); (4) **Verification Gates**: Red → Green on the live entrypoint, `ΔX → ΔY ≠ 0`, `N_processed == N_expected`, no silent fallbacks, no weakened tests, no hardcoded user paths; (5) **Fences**: live GUI/CAD/GIS apps offline-only (scripts/assets; the main agent applies live edits after landing), no Obsidian vault writes, no external posts or global skill edits. When Tier 5 is selected, the kickoff prompt's *Locked Invariants* section carries clauses (2)–(5) and *Recommended Execution Command* is `/teamwork <goal>` alone (no `/xbrief`, `/goal`, or `/swarm`).
 
 #### B. Sidebar Title Rule (`2–3 Short Words, ≤ 22 Chars`) & 5-Part Kickoff Prompt Architecture
 
@@ -127,7 +124,8 @@ Operate as a Principal [Domain / Systems] Architect & Lead Engineer.
 ## Locked Invariants & Session Decisions (DO NOT RE-ARGUE OR DRIFT)
 1. [Locked Architecture, Schema & Cardinality Invariants: exact structural counts, API/UI/module contracts, or conservation totals where applicable]
 2. [Locked Domain & Boundary Guardrails: frozen/deferred zones, design tokens, or mathematical/solver bounds where applicable]
-3. [Locked Verification & Regression Ratchets: live entrypoint verification commands and pinned regression assertions that the next session must keep 100% Green]
+3. [Locked Verification & Regression Ratchets: live entrypoint verification commands and pinned `Ratchet_Suite` assertions that the next session must keep 100% Green]
+4. [Active Research SSOT & Falsified Dead Ends: canonical `RESEARCH_<TOPIC>.md` path and disproven hypotheses from `xboost_state.md` not to repeat]
 
 ## Immediate Next Task
 [Detailed, actionable instructions for what the agent should accomplish first in this new session].
@@ -147,12 +145,8 @@ Deliver the final instructions to the user:
 
 ---
 
-## Quality Rubric
+## Exit Gate
 
-- [ ] Current session state verified against `git status` and documentation.
-- [ ] **Sidebar Title Rule (`2–3 Short Words, ≤ 22 Chars`) enforced**: Line 1 (`# [2–3 Short Word Title]`) and `/xbrief "[2-3 Word Title]"` use 2–3 short words with the domain noun first and zero generic prefixes (`Objective:`, `Phase X...`), while the full sentence sits on Line 2 (`**Objective**: ...`).
-- [ ] **Smart Hybrid 2A Routing enforced**:
-  - If explicit topic given → wrote Kickoff Prompt immediately in 1 turn without redundant option questioning.
-  - If bare `/xkickoff` given → presented Options A/B/C first (`ask_question` or concise list) and waited for selection before generating the Kickoff Prompt.
-- [ ] **Strict Terminal-Session Guardrail enforced**: Never executed the chosen option inside the current chat; treated option selection strictly as a directive to write/rewrite the Kickoff Prompt.
-- [ ] **Task-Smart Command Selector applied**: Included `/xlaya`, `/xplan`, `/xdeep-research`, `/xultra`, or `/xobsidian` when matched to the next session's workload, while keeping pinned-file build kickoffs lean (`/xbrief "[2-3 Word Title]" /xboost /goal`).
+- [ ] Read-only pre-handoff gate checked: `git status`, active `/swarm` workspace landing + `[done]` settlement, isolated team-directory land-back, docs/vault parity, and `xboost_state.md` (`RESEARCH_*.md`, `Ratchet_Suite`, falsified dead ends).
+- [ ] **Terminal-Session Guardrail + Smart Hybrid 2A enforced**: Never executed options inside the current chat; explicit topic → 1-turn Kickoff Prompt, bare `/xkickoff` → options first then prompt.
+- [ ] **Title & Command Selector matched**: Line 1 & `/xbrief "[2-3 Word Title]"` obey `≤ 22` chars with domain noun first; command line matches next workload (`/xlaya`, `/xplan`, `/xdeep-research`, `/xpublish`, `/xcreate-skill`, `/xultra`, `/swarm`, `/teamwork` + Portable Team Contract, `/xobsidian`).

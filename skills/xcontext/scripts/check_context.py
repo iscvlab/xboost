@@ -18,6 +18,7 @@ import collections  # noqa: E402
 import datetime  # noqa: E402
 import json  # noqa: E402
 import os  # noqa: E402
+import re  # noqa: E402
 import sqlite3  # noqa: E402
 import time  # noqa: E402
 
@@ -216,25 +217,65 @@ def _count_orchestration_calls(tool_calls):
     return direct_subagents, swarm_workers, workflows
 
 
+_SWARM_WORKER_CONTENT_RE = re.compile(
+    r"\bcontent=(?:You have just started\. Your assignment|Your assignment \(recorded on the board as #)"
+)
+
+
+def _is_swarm_worker_system_msg(obj):
+    """Return True if a parsed transcript entry is a host swarm-worker startup SYSTEM_MESSAGE."""
+    if obj.get("type") != "SYSTEM_MESSAGE" or obj.get("source") != "SYSTEM":
+        return False
+    content = str(obj.get("content", ""))
+    return bool(_SWARM_WORKER_CONTENT_RE.search(content))
+
+
 def is_user_conversation(transcript_path):
-    """Return True if transcript belongs to a main user chat rather than an isolated subagent."""
+    """Return True if transcript belongs to a main user chat rather than an isolated or forked swarm worker."""
     try:
         with open(transcript_path, "r", encoding="utf-8", errors="replace") as f:
             first_line = f.readline()
             if not first_line:
                 return False
             first_obj = json.loads(first_line)
-            return (
+            if not (
                 first_obj.get("source") == "USER_EXPLICIT"
                 or first_obj.get("type") == "USER_INPUT"
-            )
+            ):
+                return False
+            # Exclude fork:"coordinator" swarm workers whose L1 copies USER_INPUT before a worker SYSTEM_MESSAGE
+            for line in f:
+                if "SYSTEM_MESSAGE" in line and "Your assignment" in line:
+                    try:
+                        if _is_swarm_worker_system_msg(json.loads(line)):
+                            return False
+                    except Exception:
+                        continue
+            return True
     except Exception:
         return False
 
 
+def _resolve_transcript_with_mtime(conv_dir):
+    """Return (mtime, transcript_path) for conv_dir if a transcript exists, else None."""
+    logs_dir = os.path.join(conv_dir, ".system_generated", "logs")
+    for fname in ("transcript.jsonl", "transcript_full.jsonl"):
+        tp = os.path.join(logs_dir, fname)
+        try:
+            return os.path.getmtime(tp), tp
+        except OSError:
+            continue
+    return None
+
+
 def find_active_conversation_dir(conv_id=None):
     """Find conversation directory by ID or by latest main user conversation modification time."""
-    brain_dirs = get_brain_dirs()
+    platform_roots = get_platform_roots()
+    brain_dirs = [
+        os.path.join(root, "brain")
+        for _, root in platform_roots
+        if os.path.isdir(os.path.join(root, "brain"))
+    ]
     if not brain_dirs:
         return None
 
@@ -249,25 +290,82 @@ def find_active_conversation_dir(conv_id=None):
                     if os.path.isdir(candidate):
                         return candidate
 
-    user_entries = []
-    all_entries = []
-    for bdir in brain_dirs:
-        for d in os.listdir(bdir):
-            full_p = os.path.join(bdir, d)
-            transcript_p = os.path.join(full_p, ".system_generated", "logs", "transcript.jsonl")
-            if not os.path.isfile(transcript_p):
-                transcript_p = os.path.join(full_p, ".system_generated", "logs", "transcript_full.jsonl")
-            if os.path.isdir(full_p) and not d.startswith(".") and os.path.isfile(transcript_p):
-                mtime = os.path.getmtime(transcript_p)
-                all_entries.append((mtime, full_p))
-                if is_user_conversation(transcript_p):
-                    user_entries.append((mtime, full_p))
+    # Fast-path: rank recent conversation IDs via flat scandir on conversations/*.db(.db-wal) + brain/* mtimes
+    # to avoid thousands of deep nested NTFS stats on cold discovery.
+    recent_hints = {}
+    for _, root in platform_roots:
+        bdir = os.path.join(root, "brain")
+        if not os.path.isdir(bdir):
+            continue
+        cdir = os.path.join(root, "conversations")
+        if os.path.isdir(cdir):
+            try:
+                with os.scandir(cdir) as it:
+                    for entry in it:
+                        name = entry.name
+                        if name.endswith(".db-wal"):
+                            cid = name[:-7]
+                        elif name.endswith(".db"):
+                            cid = name[:-3]
+                        else:
+                            continue
+                        try:
+                            mt = entry.stat().st_mtime
+                        except OSError:
+                            continue
+                        full_p = os.path.join(bdir, cid)
+                        if mt > recent_hints.get(full_p, 0.0):
+                            recent_hints[full_p] = mt
+            except OSError:
+                pass
+        try:
+            with os.scandir(bdir) as it:
+                for entry in it:
+                    if entry.name.startswith(".") or not entry.is_dir():
+                        continue
+                    try:
+                        mt = entry.stat().st_mtime
+                    except OSError:
+                        continue
+                    if mt > recent_hints.get(entry.path, 0.0):
+                        recent_hints[entry.path] = mt
+        except OSError:
+            pass
 
-    if user_entries:
-        return max(user_entries, key=lambda x: x[0])[1]
-    if all_entries:
-        return max(all_entries, key=lambda x: x[0])[1]
-    return None
+    if recent_hints:
+        top_dirs = sorted(recent_hints.items(), key=lambda x: x[1], reverse=True)[:48]
+        fast_candidates = []
+        for full_p, _ in top_dirs:
+            res = _resolve_transcript_with_mtime(full_p)
+            if res is not None:
+                fast_candidates.append((res[0], full_p, res[1]))
+        fast_candidates.sort(key=lambda x: x[0], reverse=True)
+        for _, full_p, transcript_p in fast_candidates:
+            if is_user_conversation(transcript_p):
+                return full_p
+
+    # Fallback: full lazy mtime-sorted scan across all brain directories
+    candidates = []
+    for bdir in brain_dirs:
+        try:
+            with os.scandir(bdir) as it:
+                for entry in it:
+                    if entry.name.startswith(".") or not entry.is_dir():
+                        continue
+                    res = _resolve_transcript_with_mtime(entry.path)
+                    if res is not None:
+                        candidates.append((res[0], entry.path, res[1]))
+        except OSError:
+            continue
+
+    if not candidates:
+        return None
+
+    candidates.sort(key=lambda x: x[0], reverse=True)
+    for _, full_p, transcript_p in candidates:
+        if is_user_conversation(transcript_p):
+            return full_p
+    return candidates[0][1]
 
 
 def analyze_transcript(conv_dir_or_file):
@@ -506,12 +604,15 @@ def _scan_transcript_tokens(transcript_path, cutoff_ts=0):
         "subagents": 0,
         "models": collections.Counter(),
         "last_ts": 0,
+        "is_user": False,
     }
     try:
         mtime = os.path.getmtime(transcript_path)
         if cutoff_ts > 0 and mtime < cutoff_ts:
             return stats
         stats["last_ts"] = int(mtime)
+        has_user_l1 = False
+        is_forked_worker = False
         with open(transcript_path, "r", encoding="utf-8", errors="replace") as f:
             for line in f:
                 stats["steps"] += 1
@@ -520,6 +621,13 @@ def _scan_transcript_tokens(transcript_path, cutoff_ts=0):
                 except Exception as exc:
                     _ = exc
                     continue
+                if stats["steps"] == 1:
+                    has_user_l1 = (
+                        obj.get("source") == "USER_EXPLICIT"
+                        or obj.get("type") == "USER_INPUT"
+                    )
+                elif has_user_l1 and not is_forked_worker and _is_swarm_worker_system_msg(obj):
+                    is_forked_worker = True
                 step_in = int(obj.get("input_tokens", 0) or 0)
                 step_out = int(obj.get("output_tokens", 0) or 0)
                 stats["input_tokens"] += step_in
@@ -540,6 +648,7 @@ def _scan_transcript_tokens(transcript_path, cutoff_ts=0):
                     stats["swarm_workers_added"] += s_wrk
                     stats["workflows_run"] += wf
                     stats["subagents"] += d_sub + s_wrk
+        stats["is_user"] = has_user_l1 and not is_forked_worker
     except Exception:
         return stats
     return stats
@@ -606,7 +715,7 @@ def aggregate_cross_platform_telemetry(days=None, all_time=False):
                 tr_st = _scan_transcript_tokens(tp, cutoff_ts=cutoff_ts)
                 if tr_st["steps"] == 0:
                     continue
-                user_conv = is_user_conversation(tp)
+                user_conv = tr_st["is_user"]
                 if cid in conv_map:
                     conv_map[cid]["is_user"] = user_conv
                     conv_map[cid]["subagents"] = max(conv_map[cid]["subagents"], tr_st["subagents"])

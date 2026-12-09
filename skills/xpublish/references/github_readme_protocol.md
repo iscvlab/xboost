@@ -4,6 +4,13 @@
 > **Governing Invariants**: **Executive Scannability (`< 5 s`)** • **Zero-Iframe `20-Block` Bar Tables (`0 ms` Render)** • **White-Mode Minimalist Mermaid (`< 30 KB` SVG, `0` Lexer Hazards)** • **Publication-Grade Vector-First Static Figures & Pre-Rendered Release Embeds (`§3.D`)** • **Viewport-Safe Table Geometry (`≤ 4` Prose Columns in `840px` PR Boxes)** • **Tri-OS Zero-Mojibake Clipboard (`CF_UNICODETEXT` `UTF-16LE` / `pbcopy` / `wl-copy`)** • **Diff-Scoped Review-Bot Convergence (`--platform pr`)**.  
 > **Active Enforcement Engines**: `skills/xpublish/scripts/audit_engine.py` • `skills/xpublish/scripts/package_qgis.py` • `skills/xpublish/scripts/check_qt6.py` • `skills/xsync/scripts/audit_workspace_docs.py`
 
+**Contents (`StartLine`/`EndLine` Slice Guide — README Visuals `§1–§5` vs. Upstream PR `§6–§8`)**:
+- `§1–§2` (`#L16–L65`): Document Hierarchy, Archetype `TL;DR` & `0 ms` `20-Block` Horizontal Bar Charts
+- `§3.A–C` (`#L66–L160`): White-Mode Minimalist Mermaid (`< 30 KB` SVG) & 4 GitHub Lexer Guardrails
+- `§3.D` (`#L161–L175`): Publication-Grade Vector-First Static Figures & Release Diagram Embeds
+- `§4–§5` (`#L176–L196`): Viewport-Safe Table Width (`≤ 4` Prose Cols) & `<details>` / `booktabs` Disclosure
+- `§6–§8` (`#L197–L333`): Upstream PR (`§6.A–C` `#L197–L277`, `§6.D` Etiquette/Ancestry/Bot Cap `#L278–L310`), Profile Sync (`#L311–L318`) & Checklist (`#L319–L333`)
+
 ---
 
 ## 1. Document Hierarchy & Archetype-Adaptive Top-of-Repo Design
@@ -205,7 +212,7 @@ To maximize credibility for both the research lab/organization and the individua
 1. **Fork under the Organization**: Create the upstream fork under the lab organization (`https://github.com/<org>/<upstream-repo>`).
 2. **Commit with Personal Git Identity**: Author the commits using the engineer's personal GitHub email (`git config user.email "<personal-email>"`).
 3. **Resulting Public Header on Upstream Repo**:
-   `<personal-username> wants to merge N commits into <upstream>:master from <org>:<branch-name>`
+   `<personal-username> wants to merge N commits into <upstream>:<base_branch> from <org>:<branch-name>`
    This permanently records **both** the personal account (as commit author & PR opener) and the organization fork on the upstream repository.
 
 ### C. Zero-Mojibake Clipboard & Browser Pre-Fill Automation (Windows / macOS / Linux Tri-OS)
@@ -254,10 +261,12 @@ def copy_utf16_clipboard(text: str) -> None:
         cmd = ["wl-copy"] if shutil.which("wl-copy") else ["xclip", "-selection", "clipboard"]
         subprocess.run(cmd, input=text.encode("utf-8"), check=True)
 
-def launch_prefilled_github_pr(upstream_repo: str, org_fork: str, branch: str, title: str, body: str) -> None:
+def launch_prefilled_github_pr(
+    upstream_repo: str, org_fork: str, branch: str, title: str, body: str, base_branch: str = "main"
+) -> None:
     copy_utf16_clipboard(body)
     q_title = urllib.parse.quote(title)
-    url = f"https://github.com/{upstream_repo}/compare/master...{org_fork}:{branch}?expand=1&title={q_title}"
+    url = f"https://github.com/{upstream_repo}/compare/{base_branch}...{org_fork}:{branch}?expand=1&title={q_title}"
     if sys.platform == "win32":
         os.startfile(url)
     elif sys.platform == "darwin":
@@ -274,7 +283,7 @@ Enforce these 6 rules before and after opening an upstream PR:
    - Inspect `.github/pull_request_template.md` (and `.github/PULL_REQUEST_TEMPLATE/*.md`, `pull_request_template.md`, `docs/pull_request_template.md`), `CONTRIBUTING.md`, `.github/workflows/*`, `.releaserc*`, `AI_POLICY.md`, assignees, and open PRs via GitHub API/CLI (`Law 1`).
    - **Live `HEAD`, Active Feature-Branch & Test-Data Pre-Gate**: Verify on a fresh clone of the real default/integration branch (`gh api repos/<owner>/<repo> --jq .default_branch` or `CONTRIBUTING.md` target such as `develop` vs. `main`) **and** active `feature/*` branches (`git log --all -S "<symbol>"`) that the issue is unresolved. Check `Makefile`, `conftest.py`, and CI workflows for pinned external test-data archives, **DCO sign-off (`git commit -s` / `Signed-off-by:`)**, **Conventional Commits**, and `CHANGELOG.md` / `docs/changelog.rst` gates.
    - **Direct-PR vs. Discussion-First Repos**: If unassigned, reproducible at `HEAD`, no competing PR, and no prior-approval rule, implement fix + regression test on a feature branch and prepare the PR. For discussion-first repos or maintainer replies, verify locally first and draft comments in first-person singular (**`I` / `my`**, never `"we"` / `"our"`) with scannable top-level prose (`Summary Table` → `Key Takeaway` → `Summary of Options` → `Unit Test`) plus collapsible `<details>` in **Draft 1** holding `100%` of `git diff` and the complete repro/benchmark script.
-   - **Human-Consent Gate**: Always obtain explicit user approval before posting public comments or opening PRs.
+   - **Human-Consent Gate**: Always obtain explicit user approval before running `git push`, opening PRs, or posting/editing/deleting external comments.
 2. **Owner PR Format Precedence (`PULL_REQUEST_TEMPLATE.md` > Merged PR Exemplars > `CONTRIBUTING.md` Prose)**:
    - **1. Template File (`.github/pull_request_template.md`, `.github/PULL_REQUEST_TEMPLATE/*.md`, `pull_request_template.md`, `docs/pull_request_template.md`)**: Preserve **100% of non-comment Markdown headings (`^#{1,4}\s+`) and checkboxes (`- [x]` / `- [ ]`) verbatim**; nest diagnostic tables (`≤ 4` cols) and `<details>` verification inside the owner's `## Description` section.
    - **2. Merged PR Exemplars (`gh pr list --state merged -L 5`)**: Match core maintainer title prefix and body layout when no template exists.
@@ -284,31 +293,32 @@ Enforce these 6 rules before and after opening an upstream PR:
    - Use auto-closing keywords (`Fixes #N`, `Closes #N`, `Resolves #N`) **only** when satisfying `100%` of issue requirements, checkboxes, and platforms; use `Part of #N` / `Addresses #N` for partial scope and state remaining items explicitly.
    - Never leave bare ordinal tokens (`#1`, `#2`, `#3`) outside backticks in upstream PR prose (GitHub/GitLab auto-link them to unrelated issues); write `1st`/`2nd`/`3rd` or `` `#1` `` and verify with `audit_engine.py --platform pr --pr-body <draft.md>` (`BG-6`).
 4. **Diff-Scoped Hygiene, Timestamp Freshness & Author Parity (`audit_engine.py --platform pr`)**:
-   - Run `audit_engine.py --platform pr --pr-body <draft.md>` before `git push`; format/lint (`ruff`, `flake8`, `black`, `prettier`, `docformatter`) **strictly on touched lines/files**.
+   - Run `audit_engine.py --platform pr --pr-body <draft.md>` before requesting consent for `git push`; format/lint (`ruff`, `flake8`, `black`, `prettier`, `docformatter`) **strictly on touched lines/files**.
    - **Rebased Branch Timestamp Reset**: After rebasing an older local branch onto live `origin/main`, run `git commit --amend --reset-author --no-edit` (unless preserving external co-author provenance) so `AuthorDate` and `CommitDate` reflect live verification, and confirm `git config user.name` matches prior repo commits under the same `user.email`.
 5. **Public-Push Commit Ancestry & Clean Lineage Gate (`R_pub/<base>..HEAD`, `--platform pr` & `--platform github`)**:
    - `git push` transfers every commit in `<base>..HEAD`—a secret, `.env`/key file, hardcoded user path, or embargoed artifact added in `HEAD~2` and deleted in `HEAD~1` remains recoverable in Git history.
-   - Run `audit_engine.py <repo> --platform <pr|github>` (optional `--base-ref <ref>`; otherwise auto-resolves `<ancestry_base>` via `git merge-base HEAD` across `@{upstream}`, `origin/main`, `origin/master`, `main`, `master`, auditing up to `200` commits / `5 MiB` patch) to block:
+   - Run `audit_engine.py <repo> --platform <pr|github>` (optional `--base-ref <ref>`; otherwise auto-resolves `<ancestry_base>` via `git merge-base HEAD` across `@{upstream}`, `upstream/main`, `upstream/master`, `origin/main`, `origin/master`, `origin/develop`, `main`, `master`, `develop`, auditing up to `200` commits / `5 MiB` patch) to block:
      1. **Deleted Sensitive Files (`git log --diff-filter=D`)**: `.env`, `.env.*` (except templates like `.env.example`), `*.pem`, `*.key`, `id_rsa`, `id_ed25519`, `credentials.json`, secret/token configs.
      2. **Ancestor-Commit Secret & Dual-OS Path Leaks (`git log -p`)**: Secret signatures or hardcoded user paths (`C:\Users\<user>`, `/Users/<user>/`, `/home/<user>`) on any added (`+`) line of unpushed ancestors.
    - **Clean Public-Base Re-Branching (`R_pub/<base>`)**: When `> 1` unpushed commits emit the ancestry advisory, verify zero private/embargoed ancestry; if contaminated, branch cleanly off `<public-remote>/<base>` (`git checkout -b <public-branch> <public-remote>/<base>`) and port only audited public commits.
 6. **Automated Review-Bot & Outside-Diff Convergence (`@coderabbitai`, etc.)**:
    - Fetch **both** inline comments (`/repos/<owner>/<repo>/pulls/<id>/comments`) and top-level review bodies (`/repos/<owner>/<repo>/pulls/<id>/reviews`), expanding `<details>` for **`Outside diff range comments`** and **`Nitpick comments`**.
    - Fix correctness, lifecycle, security, or coverage findings in-scope; politely defer pre-existing out-of-scope refactors to keep the PR atomic.
+   - **Bounded Convergence Cap (`≤ 2–3` Rounds)**: Once `0` correctness, lifecycle, security, or coverage blockers remain, cap review-bot iteration at `≤ 2–3` rounds and decline pure nitpick churn so PRs converge cleanly.
 
 ---
 
 ## 7. Cross-Account Profile & Mirror Synchronization Hygiene
 
 When syncing badges or metrics across org (`<org>/.github/profile/README.md`) and personal (`<user>/<user>/README.md`) profiles:
-1. **Rebase Before Push**: Run `git pull --rebase origin main` before pushing.
+1. **Rebase & Consent Before Push**: Run `git pull --rebase origin main` locally, then obtain explicit user approval before running `git push`.
 2. **Post-Merge Index Deduplication**: Verify `1:1` primary-key uniqueness (`0` duplicate rows such as two `01 //` entries) after resolving conflicts.
 
 ---
 
 ## 8. Pre-Publish Verification Checklist (Automated Gate)
 
-Run these 11 deterministic checks before pushing any `README.md`, benchmark report, Release body, or Upstream PR:
+Run these 11 deterministic checks before requesting consent to push any `README.md`, benchmark report, Release body, or Upstream PR:
 
 - [ ] **Owner PR Template & Identity Parity (`--platform pr --pr-body`)**: 100% of `.github/pull_request_template.md` headings/checkboxes preserved (`PULL_REQUEST_TEMPLATE > CONTRIBUTING.md`), fresh `AuthorDate`/`CommitDate` (`--reset-author`), consistent `user.name`.
 - [ ] **Public-Push Commit Ancestry Gate (`R_pub/<base>..HEAD`)**: `audit_engine.py --platform <github|pr>` confirms `0` deleted credential/key files, `0` ancestor secrets or Dual-OS user paths in `<base>..HEAD`, and clean branching off `R_pub/<base>`.
@@ -317,7 +327,7 @@ Run these 11 deterministic checks before pushing any `README.md`, benchmark repo
 - [ ] **4-Guardrail Lexer Scan (`0` Hazards)**: `0` `<br>`/`<br/>`, `0` `--` inside quoted `["..."]`, `0` chained `&` edges, `0` multi-byte emojis inside ` ```mermaid `.
 - [ ] **Live `mermaid.ink` Check**: Every Mermaid block compiles via `https://mermaid.ink/svg/pako:...` (`HTTP 200`, `role="flowchart-v2"`, `SyntaxError=False`, `< 30 KB` SVG).
 - [ ] **Publication-Grade Static Figures (`§3.D`)**: Separated from KPI cards/pills, `#ffffff` + `≤ 2` muted inks (`0` shadows), hidden top/right plot spines, `0` overlapping labels at `100%` scale.
-- [ ] **Release Notes Diagram Embed**: GitHub Release Notes embed pre-rendered `PNG`/`SVG` URLs (`§3.D.4`), zero raw ` ```mermaid ` blocks.
+- [ ] **Release Notes Diagram Embed**: GitHub Release Notes embed pre-rendered `PNG`/`SVG` URLs (`§3.D, FIG-04`), zero raw ` ```mermaid ` blocks.
 - [ ] **Viewport-Safe Table Width (`≤ 4` Prose Columns)**: Explanatory/fix tables use `≤ 4` cols (`# & Target` merged) for `840px` PR boxes.
 - [ ] **Zero-Mojibake Encoding**: UTF-8 file writes (`encoding="utf-8"`) and Win32 `CF_UNICODETEXT` (`UTF-16LE`) clipboard with `0` `\ufffd` chars.
-- [ ] **Link, Diff & Mirror Integrity**: `audit_workspace_docs.py --allow-latex` and `audit_engine.py --platform <github|pr>` exit `0` (`0` blocking, `0` advisory).
+- [ ] **Link, Diff & Mirror Integrity**: `audit_workspace_docs.py` (keep default raw-LaTeX enforcement) and `audit_engine.py --platform <github|pr>` exit `0` (`0` blocking, `0` advisory).

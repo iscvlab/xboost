@@ -21,21 +21,7 @@ Red failure modes to prevent:
 
 ## When Not to Use
 
-| Need | Use Instead |
-| :--- | :--- |
-| Construct an `implementation_plan.md` architecture & decision record | [`/xplan`](../xplan/SKILL.md) (or chain `/xbrief /xplan`) |
-| Execute complex multi-file coding, debugging, or simulations | [`/xboost`](../xboost/SKILL.md) (or chain `/xbrief /xboost`) |
-| Primary-source API/SDK lookup or 5-wave precedent harvesting | [`/xdeep-research`](../xdeep-research/SKILL.md) |
-| Sync or rewrite documentation across the workspace | [`/xsync`](../xsync/SKILL.md) |
-| Pre-flight security checks, upstream PRs, or QGIS plugin packaging | [`/xpublish`](../xpublish/SKILL.md) |
-| Check conversation context compaction health | [`/xcontext`](../xcontext/SKILL.md) |
-| Author or distill a global agent skill | [`/xcreate-skill`](../xcreate-skill/SKILL.md) |
-| Ratchet post-session bug/optimization patterns into Playbooks or evolve universal laws | [`/xlearn`](../xlearn/SKILL.md) |
-| Extract text and CSV tables from standalone PDFs or scanned images | [`/xocr`](../xocr/SKILL.md) |
-| General UIA/desktop automation (`/cua-driver`) vs. opaque CAD viewport SoM/Reflex drags (`/xmouse`) | `/cua-driver` / [`/xmouse`](../xmouse/SKILL.md) |
-| Write an end-of-session kickoff handoff prompt | [`/xkickoff`](../xkickoff/SKILL.md) |
-
-If the task is exclusively one of these standalone workflows without needing a workspace doc briefing first, delegate to that skill and halt.
+Plan creation → [`/xplan`](../xplan/SKILL.md) • Direct build/debug/simulation → [`/xboost`](../xboost/SKILL.md) • Primary-source research → [`/xdeep-research`](../xdeep-research/SKILL.md) • Doc sync → [`/xsync`](../xsync/SKILL.md) • Releases/PRs/QGIS zip → [`/xpublish`](../xpublish/SKILL.md) • Context health → [`/xcontext`](../xcontext/SKILL.md) • Skill authoring → [`/xcreate-skill`](../xcreate-skill/SKILL.md) • Playbook ratchet → [`/xlearn`](../xlearn/SKILL.md) • Standalone PDF/image OCR → [`/xocr`](../xocr/SKILL.md) • Desktop UIA / CAD SoM → `/cua-driver` / [`/xmouse`](../xmouse/SKILL.md) • End-of-session handoff → [`/xkickoff`](../xkickoff/SKILL.md). If the task is exclusively one of these standalone workflows without needing a workspace doc briefing first, delegate to that skill and halt.
 
 ---
 
@@ -67,9 +53,9 @@ Search `*.md` in the current workspace, including hidden skill or configuration 
   * **Default (Without `/xobsidian`)**: Do **not** read or query any Obsidian vault.
   * **Opt-In (`/xbrief /xobsidian`)**: When `/xobsidian` (or `/obsidian-vault`) is explicitly included in the command, keep the 8-file per-window discovery cap strictly for project repository SSOTs, and perform an additional bounded 2-Hop read via [`/xobsidian`](../xobsidian/SKILL.md) (`00 *Index*.md` → target `Hub - *.md` → task-relevant atomic notes) to include reusable domain formulas, precedents, or component specs in the Briefing Table.
 * **Opt-In [`/xlaya`](../xlaya/SKILL.md) Sidecar Rule (`/xbrief /xlaya`)**:
-  * When invoked alongside `/xlaya` (or `/laya`) in a multi-file unpinned documentation corpus, long specification, or sharded `L1`/`L2` playbook directory (`playbooks/*.md` / `docs/playbooks/*.md`), use [`/xlaya`](../xlaya/SKILL.md) (`shortlist` / `score`, `--profile nano` for pure-Python local speed) to semantically rank heading sections and select exact `#L<start>-L<end>` spans before executing Pass B reads.
+  * When invoked alongside `/xlaya` (or `/laya`) in a multi-file unpinned documentation corpus, long specification, or sharded `L1`/`L2` playbook directory (`playbooks/*.md` / `docs/playbooks/*.md`), prefer warm `xlaya_triage` MCP first (CLI `laya_triage.py` fallback) using `shortlist` (`--profile nano` for fast pure-Python speed) or `rubric` (`--profile auto`; never `nano` for `rubric`) to rank heading sections and select exact `#L<start>-L<end>` spans before executing Pass B reads.
 * **Opt-In [`/xultra`](../xultra/SKILL.md) Elastic Subsystem Scout Rule (`/xbrief /xultra`)**:
-  * When invoked alongside `/xultra` across a multi-root workspace or large specification corpus, fan out **Elastic Read-Only Subsystem Scouts** (1 scout per subsystem root or spec cluster, each applying the per-window 8-file Pass-B reading bound) to return **Telegraphic Briefing Table Rows** without bloating the main thread's context window. In an active `/swarm`, run the briefing once (coordinator or 1 dedicated scout), post the table as `#seq`, and pass `fork:"<member>"` or reference `#seq` so peer workers avoid repeating Pass A/B reads.
+  * When invoked alongside `/xultra` across a multi-root workspace or large specification corpus, fan out **Elastic Read-Only Subsystem Scouts** (1 scout per subsystem root or spec cluster, each applying the per-window 8-file Pass-B reading bound) to return **Telegraphic Briefing Table Rows** without bloating the main thread's context window. In an active `/swarm`, delegate the briefing once to 1 dedicated scout worker (Coordinator never runs heavy Pass A/B corpus sweeps inline), post the table as `#seq`, and pass `fork:"<member>"` or reference `#seq` so peer workers avoid repeating Pass A/B reads.
 * **Discovery & Reading Tools**: Use native file-reading (`read_file`) and platform search (`rg --hidden`, `grep`, or PowerShell `Select-String`). When a user-pinned or canonical workspace specification exists only as a `.pdf` or raster image with no extracted `.md` equivalent yet, automatically invoke [`/xocr`](../xocr/SKILL.md) ([`../xocr/scripts/ocr_runner.py`](../xocr/scripts/ocr_runner.py), using `--pages` for targeted Pass A/B slicing) to extract `extracted_document.md` and `table_p*.csv`.
 
 #### Authority Hierarchy (Cap at 8 Files per Context Window)

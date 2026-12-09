@@ -138,6 +138,15 @@ def _cancel_idle_timer() -> None:
             _IDLE_TIMER = None
 
 
+def _backend_has_loaded_models(backend: Any = None) -> bool:
+    """R-09: Return True only when the backend holds warm models in `_MODEL_CACHE`."""
+    mod = backend if backend is not None else sys.modules.get("laya_triage")
+    if mod is None:
+        return False
+    cache = getattr(mod, "_MODEL_CACHE", None)
+    return bool(cache)
+
+
 def _on_idle_timeout(expected_gen: Optional[int] = None) -> None:
     """Daemon timer callback: unload warm Laya/VegaML models after idle TTL expires."""
     global _IDLE_TIMER
@@ -148,6 +157,8 @@ def _on_idle_timeout(expected_gen: Optional[int] = None) -> None:
         backend = sys.modules.get("laya_triage")
         if backend is None or not hasattr(backend, "unload_models"):
             return
+        if not _backend_has_loaded_models(backend):
+            return
         try:
             with contextlib.redirect_stdout(sys.stderr):
                 backend.unload_models()
@@ -157,13 +168,15 @@ def _on_idle_timeout(expected_gen: Optional[int] = None) -> None:
 
 
 def _reset_idle_timer() -> None:
-    """Arm or replace the replaceable daemon idle VRAM auto-unload timer if enabled."""
+    """R-09: Arm or replace the idle VRAM auto-unload timer ONLY when `_MODEL_CACHE` is non-empty."""
     global _IDLE_TIMER, _IDLE_GENERATION
     with _SERVER_LOCK:
         _IDLE_GENERATION += 1
         if _IDLE_TIMER is not None:
             _IDLE_TIMER.cancel()
             _IDLE_TIMER = None
+        if not _backend_has_loaded_models():
+            return
         ttl_sec = _get_idle_ttl_sec()
         if ttl_sec > 0:
             gen_token = _IDLE_GENERATION
@@ -229,6 +242,14 @@ MCP_TOOLS: List[Dict[str, Any]] = [
                     "enum": ["auto", "e4b-sniper", "31b-deep"],
                     "default": "auto",
                     "description": "Optional target agent tier (`auto`, `e4b-sniper`, `31b-deep`).",
+                },
+                "probe_hardware": {
+                    "type": "boolean",
+                    "default": False,
+                    "description": (
+                        "Optional live CUDA/VRAM hardware probe (`False` by default so status avoids "
+                        "eagerly importing `torch` when no models are loaded)."
+                    ),
                 },
             },
         },
@@ -339,7 +360,10 @@ MCP_TOOLS: List[Dict[str, Any]] = [
                 },
                 "top_k": {
                     "type": "integer",
-                    "description": "Maximum top-ranked results to return (defaults to 10, or 0/all in classify).",
+                    "description": (
+                        "Maximum top-ranked results to return (defaults to 10, 20 when thorough=True "
+                        "on non-classify modes, or 0/all in classify; pass 0 explicitly for all chunks)."
+                    ),
                 },
                 "threshold": {
                     "type": "number",
@@ -393,9 +417,10 @@ MCP_TOOLS: List[Dict[str, Any]] = [
                     "type": "boolean",
                     "default": False,
                     "description": (
-                        "Enable thorough scan: Stage 1 `ensemble` (`0.45*en + 0.55*typed`) + inter-model "
-                        "`disagreement` gate (`>= 0.15`) + 4-facet decomposed rubric scoring + `file_summaries` "
-                        "+ automatic Stage 2 `views=3` escalation when `vegaml` is available."
+                        "Enable thorough scan: raises `max_chunks` to 4096, disables `lexical_prefilter`, "
+                        "runs 4-facet decomposed rubric scoring (`mode='rubric'`) + `file_summaries`, and "
+                        "caps default `top_k=20` on non-`classify` modes (pass `top_k=0` for all chunks; "
+                        "pass `lang='ensemble'` / `vega=True` / `views=3` explicitly when escalation is desired)."
                     ),
                 },
                 "rubric_preset": {
@@ -703,6 +728,7 @@ def dispatch_mcp_tool(name: str, arguments: Dict[str, Any]) -> Dict[str, Any]:
                 backend.get_status(
                     profile=_arg_str(args, "profile", "auto"),
                     agent_tier=_arg_str(args, "agent_tier", "auto"),
+                    probe_hardware=_arg_bool(args, "probe_hardware", False),
                 )
             )
             payload["mcp_version"] = __version__

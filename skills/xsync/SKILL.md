@@ -47,23 +47,16 @@ Use these 5 canonical terms in public documentation and deliverables:
 Do not write LIVE, Published, or 1-click install without a verifiable receipt (URL, version table, or installer). [`/xpublish`](../xpublish/SKILL.md) advises on these terms; this skill owns their formal definitions.
 
 ### Formatting and Typography Rules
-* **Hybrid Unicode + KaTeX Typography Policy**: In markdown docs, artifacts, and chat responses, ALWAYS use direct native Unicode symbols (`→`, `←`, `↔`, `•`, `✓`, `✨`, `²`, `³`, `°`, `×`, `÷`, `±`, `≈`, `≤`, `≥`) for inline arrows, operators, units, and comparisons—never write raw symbol LaTeX (`\times`, `\rightarrow`, `$\approx 5$`). Reserve KaTeX (`$...$` / `$$...$$`) strictly for genuine multi-term equations and formulas.
-* **Diagrams and Visuals**: Fenced Mermaid blocks (` ```mermaid ... ``` `) for workflows; clean GFM tables with outer pipes (`| Col 1 | Col 2 |`). Zero ASCII box art in documentation.
+* Follow global Hybrid Unicode + KaTeX typography (native Unicode for inline symbols, KaTeX only for genuine multi-term formulas; zero raw symbol LaTeX), fenced `mermaid` blocks for workflows, and outer-pipe GFM tables (zero ASCII box art).
 
 ---
 
 ## 3. Conflict Arbitration Hierarchy
 
-When two or more documents contradict each other, resolve the discrepancy using this strict 4-level authority ladder:
+When two or more documents contradict each other, resolve strictly top-down:
+`Level 1 (Verified Code, Schemas & Non-Fallback Receipts)` → `Level 2 (Canonical SSOT & *_vLatest)` → `Level 3 (Current Session User Locks)` → `Level 4 (Quarantine Unresolved Contradiction)`
 
-```mermaid
-flowchart TD
-    A["Level 1: Verified Code, Schemas & Non-Fallback Runtime Receipts (Passing Stage 3 Wave 2)"] -->|Overrides| B["Level 2: Canonical SSOT & Latest Version (Master specs, roadmaps, *_vLatest)"]
-    B -->|Overrides| C["Level 3: Current Session User Locks (Explicit decisions in active chat)"]
-    C -->|Overrides| D["Level 4: Iterative Drafts & Historical Notes (Working notes, older versions)"]
-```
-
-1. **Level 1 (Verified Code, Schemas & Non-Fallback Runtime Receipts)**: Source code constants, database schemas, test assertions, and generated data artifacts that have **passed Stage 3 Wave 2 verification** (with `source != "fallback"`, `N_processed == N_expected`, and `UL-04` extensive partition conservation `∑ Child_k + Remainder ≈ Parent` for data/solver pipelines) strictly override written Markdown prose. Unverified or fallback-truncated outputs never override locked specifications.
+1. **Level 1 (Verified Code, Schemas & Non-Fallback Runtime Receipts)**: Source code constants, schemas, tests, and generated artifacts that passed Stage 3 Wave 2 verification (`source != "fallback"`, `N_processed == N_expected`, and `UL-04` partition conservation in [`deep_audit_protocol.md`](../xboost/references/deep_audit_protocol.md)) override written Markdown prose. Unverified or fallback-truncated outputs never override locked specs.
 2. **Level 2 (Canonical SSOT & Version Leaders)**: Master architectural plans, specifications, and latest version files (`*_v5`) strictly override older iterative drafts (`*_v4`, `*_v3`).
 3. **Level 3 (Current Session User Lock)**: Decisions locked by the user in the current conversation override older written documentation across all tiers.
 4. **Level 4 (Conflict Quarantine)**: If two top-tier specs have an unresolved structural contradiction not addressed in the chat, **do not guess**. Quarantine the conflict in a `Conflict Ledger` and halt for user confirmation.
@@ -97,12 +90,12 @@ Search markdown, HTML, and web documentation across the workspace and its federa
         - **Mirrored Skill Trees (`skills/<name>/`)**: Enforce 100% SHA-256 byte parity between global `skills/<name>/{SKILL.md,references/*,scripts/*}` and any sibling repo packaging that skill, plus `0` leftover ghost skill directories.
         - **Canonical Root Protocols, Playbooks & Profile READMEs**: Enforce 100% SHA-256 parity across mirrored protocols (`GITHUB_PUBLISHING_PROTOCOL.md` ↔ `skills/xpublish/references/github_readme_protocol.md`), compound playbooks & shards (`COMPOUND_LEARNING_PLAYBOOK.md` ↔ `docs/COMPOUND_LEARNING_PLAYBOOK.md` and `playbooks/*.md` ↔ `docs/playbooks/*.md`), and org/personal profile READMEs (`docs/GITHUB_ORG_PROFILE_README.md` ↔ `profile/README.md`), and sweep first-party sibling `README.md` sister-project references for deprecated counts/names.
         - **Standalone Cross-Repo Link Hygiene**: Never write relative file links (`../<other-repo-skill>/SKILL.md` or `../SKILL.md`) inside files that are mirrored to separate git repositories or root protocol mirrors; use inline code identifiers (`` `/<skill>` ``) so each standalone repository passes link checks independently.
-     3. **Signal C — Safe Parent Stop-List & Opt-In Vault Boundary**: Never climb into OS root or generic user directories (`/`, `C:\`, `~`, `Desktop`, `Documents`, `Downloads`), and by default **never** scan or modify any directory containing `.obsidian/` (`*/.obsidian/..`) unless [`/xobsidian`](../xobsidian/SKILL.md) is explicitly chained (`/xsync /xobsidian`).
-   * *Opt-In [`/xlaya`](../xlaya/SKILL.md) Semantic Contradiction Pre-Filter (`/xsync /xlaya`)*: When chained with `/xlaya` (or `/laya`), run `laya_triage.py --mode contradiction --profile auto` (or `xlaya_triage` MCP; **never `--profile nano`**, which disables Stage 1 ModernBERT NLI) across candidate `.md` and `.html` paragraphs to detect semantic contradictions against the SSOT that keyword grep misses, then apply surgical fixes via `edit_file`.
+     3. **Signal C — Safe Parent Stop-List & Opt-In Vault Boundary**: Never climb into OS root or generic user directories (`/`, `C:\`, `~`, `Desktop`, `Documents`, `Downloads`), and by default **never** scan or modify any directory containing `.obsidian/` (`*/.obsidian/..`) unless [`/xobsidian`](../xobsidian/SKILL.md) is explicitly chained (`/xsync /xobsidian`)—with the narrow session-integrity carve-out for vault notes already modified earlier in the current session and marked `DIRTY_IN_SESSION` in `xboost_state.md` (matching [`/xobsidian`](../xobsidian/SKILL.md)).
+   * *Opt-In [`/xlaya`](../xlaya/SKILL.md) Semantic Contradiction Pre-Filter (`/xsync /xlaya`)*: When chained with `/xlaya` (or `/laya`), prefer warm **`xlaya_triage` MCP** first (CLI `laya_triage.py --mode contradiction --profile auto` fallback; **never `--profile nano`**, which disables Stage 1 ModernBERT NLI) across candidate `.md` and `.html` paragraphs to detect semantic contradictions against the SSOT that keyword grep misses, then apply surgical fixes via `edit_file`.
    * *Opt-In [`/xultra`](../xultra/SKILL.md) Cognitive-Density Sync (`/xsync /xultra`)*: Lock the **Canonical Fact & Metric Delta Header** in Step 1 first, then partition relation-set updates via **Cognitive-Density Sharding** (1 dedicated worker per heavy interactive HTML deck/viewer; tier-clustered workers for lightweight Markdown specs) using Tier 3 `run_workflow` for deterministic parallel doc/deck updates or disjoint-file / `workspace:"share"` workers inside an active `/swarm` when live cross-repo arbitration is needed, followed by an independent **Blind Adversarial Sync Auditor** (`Maker ≠ Checker`) running `audit_workspace_docs.py --federated` and SHA-256 mirror verification.
 2. **Ghost Reference, Dead Link & Forked Sibling Doc Sweep**:
    * If any file was renamed, merged, or deleted, grep the workspace for its old base name and relative path.
-   * Update or remove dangling hyperlinks, navigation cards, and table references pointing to the deceased file.
+   * Update or remove dangling hyperlinks, navigation cards, and table references pointing to the deceased file (`audit_workspace_docs.py` also warns on `#heading` anchors that match no GitHub-style heading slug).
    * Check `docs/` directories for forked duplicate sibling documents (`RESEARCH_*.md` or `*_AUDIT.md` covering the same subsystem with cloned sections or skipped heading numbers) and consolidate into the single canonical SSOT.
 3. **Quantitative Variation Sweep**:
    * When a number, total count, or structural cardinality changes (e.g. from old to new count), search for:
@@ -129,7 +122,7 @@ Classify every discovered file into the 5-tier architecture:
 Apply updates systematically from the inside out (Tier 1-2 → Tier 3 → Tier 4 → Tier 5) using surgical `edit_file` replacements:
 
 1. **Inner Specs First**: Update code signatures, parameter tables, and module READMEs to anchor local truth.
-2. **Ground-Truth & Non-Fallback Provenance Check**: Before writing a technical metric or breakdown table into high-level docs, run a 1-line check against the actual artifact (e.g. SQLite query, checking `df.shape`, reading JSON/CSV headers, or inspecting code constants) and—for quantitative, dataset, or solver outputs—verify **non-fallback provenance (`source != "fallback"`), full expected coverage (`N_processed == N_expected`), and extensive partition conservation (`∑ Child_Rows + Remainder ≈ Parent_Total`, `UL-04`)** ([`deep_audit_protocol.md`](../xboost/references/deep_audit_protocol.md)). Never propagate unverified claims or metrics from truncated/fallback runs.
+2. **Ground-Truth & Non-Fallback Provenance Check**: Before writing technical metrics into high-level docs, run a 1-line check against the real artifact (SQLite, `df.shape`, JSON/CSV headers, or code constants) and verify non-fallback provenance (`source != "fallback"`), full coverage (`N_processed == N_expected`), and `UL-04` partition conservation ([`deep_audit_protocol.md`](../xboost/references/deep_audit_protocol.md)). Never propagate metrics from truncated/fallback runs.
 3. **Pipelines and Architecture**: Update system flowcharts, roadmaps, and workspace indices.
 4. **Interactive HTML Deliverable Parity**:
    * *DOM Structure*: Verify that container counts (e.g. `<section class="slide">`, `.card`) match the upgraded narrative or data model.
@@ -144,10 +137,14 @@ Verify completion programmatically before concluding:
 
 1. **Zero-Stale Grep Sweep**: Search the active relation set for deprecated terms. Expected result: **zero hits** (outside historical changelogs).
 2. **Hyperlink and Anchor Verification**: Verify all relative links (`../`) and HTML anchor IDs resolve properly.
-3. **Execute Universal Sync Verifier**: Run the bundled repo-agnostic auditor ([`scripts/audit_workspace_docs.py`](scripts/audit_workspace_docs.py), adding `--federated` to audit up-tree sibling skill/protocol/profile mirrors and multi-agent skill roots alongside the active workspace) relative to this skill's directory (`<SKILL_DIR>`) and verify exit code `0`:
+3. **Execute Universal Sync Verifier**: Run the bundled repo-agnostic auditor ([`scripts/audit_workspace_docs.py`](scripts/audit_workspace_docs.py)) with `python -B` relative to this skill's directory (`<SKILL_DIR>`) and verify exit code `0`:
    ```bash
-   python "<SKILL_DIR>/scripts/audit_workspace_docs.py" "<workspace_root>" --federated --deprecated "<old_val_1>,<old_val_2>"
+   python -B "<SKILL_DIR>/scripts/audit_workspace_docs.py" "<workspace_root>" --federated --deprecated "<old_val_1>,<old_val_2>"
    ```
+   *Opt-In Safety Flags*:
+   - `--federated`: Audit up-tree sibling skill/protocol/profile mirrors and multi-agent skill roots alongside the active workspace.
+   - `--include-obsidian`: Opt-in ONLY when explicitly chained with [`/xobsidian`](../xobsidian/SKILL.md) or resyncing `DIRTY_IN_SESSION` vault notes touched earlier in the same session (default strictly skips any directory containing `.obsidian/`).
+   - `--run-repo-audit`: Explicit opt-in to delegate to a trusted repo's `<workspace>/scripts/audit_docs.py` (default `False` skips foreign scripts to prevent arbitrary code execution; when enabled, runs with `timeout=60` and `XSYNC_DELEGATED=1` recursion guard).
 4. **Render the Synchronization Ledger**: Present the final audit scorecard:
 
 | Tier | File Path | Action | Deprecated Value Purged | Ground-Truth Invariant Verified | Status |

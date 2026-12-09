@@ -46,7 +46,7 @@ import threading
 import time
 import warnings
 import zlib
-from collections import Counter
+from collections import Counter, OrderedDict
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple, Union
 
@@ -472,6 +472,7 @@ def _resolve_hardware_profile(
     profile: str = "auto",
     agent_tier: str = "auto",
     device: str = "auto",
+    probe_hardware: bool = True,
 ) -> Dict[str, Any]:
     """Resolve adaptive hardware envelope (--profile) and agent token/slot tier (--agent-tier)."""
     raw_prof = (profile or "").strip().lower()
@@ -532,17 +533,22 @@ def _resolve_hardware_profile(
     vram_cluster_gb = 0.0
     resolved_dev = "cpu"
 
+    # When eff_prof == "auto" and laya is not installed, resolution is always "nano" (zero-torch)
+    needs_hw_probe = laya_ok if eff_prof == "auto" else (laya_ok or importlib.util.find_spec("torch") is not None)
+    can_probe_torch = ("torch" in sys.modules) or (probe_hardware and needs_hw_probe)
     if eff_prof == "edge" and (device or "auto").strip().lower() in ("", "auto", "cpu"):
         resolved_dev = "cpu"
-    elif laya_ok or importlib.util.find_spec("torch") is not None:
+    elif can_probe_torch:
         try:
-            import torch  # type: ignore
+            torch_mod = sys.modules.get("torch")
+            if torch_mod is None:
+                import torch as torch_mod  # type: ignore
 
-            if torch.cuda.is_available():
-                cuda_count = int(torch.cuda.device_count())
+            if torch_mod.cuda.is_available():
+                cuda_count = int(torch_mod.cuda.device_count())
                 per_dev_gb: List[float] = []
                 for dev_idx in range(cuda_count):
-                    props = torch.cuda.get_device_properties(dev_idx)
+                    props = torch_mod.cuda.get_device_properties(dev_idx)
                     per_dev_gb.append(float(props.total_memory) / (1024 ** 3))
                 vram_single_gb = round(per_dev_gb[0], 2) if per_dev_gb else 0.0
                 vram_cluster_gb = round(sum(per_dev_gb), 2)
@@ -1024,13 +1030,22 @@ def fit_policy(
     }
 
 
-def get_status(profile: str = "auto", agent_tier: str = "auto") -> Dict[str, Any]:
+def get_status(
+    profile: str = "auto",
+    agent_tier: str = "auto",
+    probe_hardware: bool = False,
+) -> Dict[str, Any]:
     """Return current runtime, hardware profile, GPU/CPU, Laya/VegaML availability, and cache status."""
-    hw = _resolve_hardware_profile(profile=profile, agent_tier=agent_tier, device="auto")
+    hw = _resolve_hardware_profile(
+        profile=profile,
+        agent_tier=agent_tier,
+        device="auto",
+        probe_hardware=probe_hardware,
+    )
     laya_ok, laya_ver = _pkg_version("laya", "laya")
     vega_ok, vega_ver = _pkg_version("vegaml", "vegaml")
+    _, torch_ver = _pkg_version("torch", "torch")
 
-    torch_ver: Optional[str] = None
     cuda_ok = False
     mps_ok = False
     gpu_name: Optional[str] = None
@@ -1038,21 +1053,24 @@ def get_status(profile: str = "auto", agent_tier: str = "auto") -> Dict[str, Any
     vram_free_gb: Optional[float] = None
     cpu_threads = _recommended_cpu_threads()
     default_dev = hw["device"]
+    should_probe_torch = hw["profile"] != "nano" and ("torch" in sys.modules or probe_hardware)
 
-    if hw["profile"] != "nano":
+    if should_probe_torch:
         try:
-            import torch  # type: ignore
+            torch_mod = sys.modules.get("torch")
+            if torch_mod is None:
+                import torch as torch_mod  # type: ignore
 
-            torch_ver = str(torch.__version__)
-            cuda_ok = bool(torch.cuda.is_available())
-            mps_ok = bool(hasattr(torch.backends, "mps") and torch.backends.mps.is_available())
-            cpu_threads = _configure_cpu_threads(torch)
+            torch_ver = str(torch_mod.__version__)
+            cuda_ok = bool(torch_mod.cuda.is_available())
+            mps_ok = bool(hasattr(torch_mod.backends, "mps") and torch_mod.backends.mps.is_available())
+            cpu_threads = _configure_cpu_threads(torch_mod)
             if cuda_ok:
                 if default_dev == "auto":
                     default_dev = "cuda"
-                gpu_name = str(torch.cuda.get_device_name(0))
+                gpu_name = str(torch_mod.cuda.get_device_name(0))
                 try:
-                    free_b, total_b = torch.cuda.mem_get_info(0)
+                    free_b, total_b = torch_mod.cuda.mem_get_info(0)
                     vram_free_gb = round(free_b / (1024 ** 3), 2)
                     vram_total_gb = round(total_b / (1024 ** 3), 2)
                 except Exception:  # nosec B110
@@ -1078,6 +1096,8 @@ def get_status(profile: str = "auto", agent_tier: str = "auto") -> Dict[str, Any
         "vegaml_available": vega_ok,
         "vegaml_version": vega_ver,
         "torch_version": torch_ver,
+        "torch_loaded": "torch" in sys.modules,
+        "hardware_probed": bool(should_probe_torch),
         "cuda_available": cuda_ok,
         "cuda_device_count": hw["cuda_device_count"],
         "mps_available": mps_ok,
@@ -1101,20 +1121,22 @@ def preload_models(
 ) -> Dict[str, Any]:
     """Preload requested ModernBERT and/or VegaML models into the thread-safe cache."""
     t0 = time.perf_counter()
-    resolved_device = _resolve_device(device)
     req_models = ["english"] if models is None else list(models)
     loaded_now: List[str] = []
 
     laya_ok, _ = _pkg_version("laya", "laya")
     if not laya_ok:
+        fallback_dev = "cpu" if (device or "auto").strip().lower() == "auto" else device
         return {
             "ok": False,
             "error": "laya package is not installed in this Python environment.",
             "loaded": [],
             "loaded_models": [],
-            "device": resolved_device,
+            "device": fallback_dev,
             "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 2),
         }
+
+    resolved_device = _resolve_device(device)
 
     with _CACHE_LOCK:
         for item in req_models:
@@ -1152,24 +1174,41 @@ def preload_models(
 
 
 def unload_models() -> Dict[str, Any]:
-    """Evict all cached models and reclaim CPU RAM and CUDA VRAM."""
+    """Evict all cached models and chunk/genome/prerank caches and reclaim CPU RAM and CUDA VRAM."""
+    global _TEXT_CHUNK_CACHE_BYTES
     with _CACHE_LOCK:
         unloaded = list(_MODEL_CACHE.keys())
         _MODEL_CACHE.clear()
+        ast_cleared = len(_AST_CHUNK_CACHE)
+        _AST_CHUNK_CACHE.clear()
+        prerank_cleared = len(_PRERANK_FILE_TOKEN_CACHE)
+        _PRERANK_FILE_TOKEN_CACHE.clear()
+        text_cleared = len(_TEXT_CHUNK_CACHE)
+        _TEXT_CHUNK_CACHE.clear()
+        _TEXT_CHUNK_CACHE_BYTES = 0
+        genome_cleared = len(_SIEVE_GENOME_CACHE)
+        _SIEVE_GENOME_CACHE.clear()
 
     gc.collect()
-    try:
-        import torch  # type: ignore
-
-        if torch.cuda.is_available():
-            torch.cuda.empty_cache()
-    except ImportError:
-        pass
+    # R-09: Never import torch inside unload_models(); only release CUDA cache if torch is already loaded
+    torch_mod = sys.modules.get("torch")
+    if torch_mod is not None:
+        try:
+            if torch_mod.cuda.is_available():
+                torch_mod.cuda.empty_cache()
+        except Exception:  # nosec B110
+            pass
 
     return {
         "ok": True,
         "unloaded": unloaded,
         "loaded_models": [],
+        "caches_cleared": {
+            "ast_chunks": ast_cleared,
+            "text_chunks": text_cleared,
+            "prerank_tokens": prerank_cleared,
+            "sieve_genomes": genome_cleared,
+        },
     }
 
 
@@ -2763,6 +2802,52 @@ def _chunk_python_ast(
 
 
 _AST_CHUNK_CACHE: Dict[Tuple[str, int, int, str, int, int], List[Dict[str, Any]]] = {}
+_TEXT_CHUNK_CACHE_MAX_BYTES: int = 32 * 1024 * 1024  # 32 MiB byte-bounded LRU cap (R-12)
+_TEXT_CHUNK_CACHE: "OrderedDict[Tuple[str, str, int, int, str, int, int], Tuple[int, List[Dict[str, Any]]]]" = (
+    OrderedDict()
+)
+_TEXT_CHUNK_CACHE_BYTES: int = 0
+_SIEVE_GENOME_CACHE: Dict[Tuple[str, int, int], Tuple[Dict[str, Any], str]] = {}
+
+
+def _estimate_chunks_bytes(chunks: Sequence[Mapping[str, Any]]) -> int:
+    """Estimate memory footprint in bytes for byte-bounded LRU eviction."""
+    total = 0
+    for ch in chunks:
+        total += len(str(ch.get("text", ""))) + len(str(ch.get("_full_text", ""))) + 256
+    return max(256, total)
+
+
+def _text_cache_get(
+    key: Tuple[str, str, int, int, str, int, int],
+) -> Optional[List[Dict[str, Any]]]:
+    with _CACHE_LOCK:
+        entry = _TEXT_CHUNK_CACHE.get(key)
+        if entry is None:
+            return None
+        _TEXT_CHUNK_CACHE.move_to_end(key)
+        return [dict(c) for c in entry[1]]
+
+
+def _text_cache_put(
+    key: Tuple[str, str, int, int, str, int, int],
+    chunks: List[Dict[str, Any]],
+) -> None:
+    global _TEXT_CHUNK_CACHE_BYTES
+    est_bytes = _estimate_chunks_bytes(chunks)
+    if est_bytes > _TEXT_CHUNK_CACHE_MAX_BYTES // 2:
+        return
+    frozen = [dict(c) for c in chunks]
+    with _CACHE_LOCK:
+        prev = _TEXT_CHUNK_CACHE.pop(key, None)
+        if prev is not None:
+            _TEXT_CHUNK_CACHE_BYTES = max(0, _TEXT_CHUNK_CACHE_BYTES - prev[0])
+        while _TEXT_CHUNK_CACHE and (_TEXT_CHUNK_CACHE_BYTES + est_bytes) > _TEXT_CHUNK_CACHE_MAX_BYTES:
+            _, (old_bytes, _) = _TEXT_CHUNK_CACHE.popitem(last=False)
+            _TEXT_CHUNK_CACHE_BYTES = max(0, _TEXT_CHUNK_CACHE_BYTES - old_bytes)
+        _TEXT_CHUNK_CACHE[key] = (est_bytes, frozen)
+        _TEXT_CHUNK_CACHE_BYTES += est_bytes
+
 
 _JS_TS_DECL_RE = re.compile(
     r"^(?:export\s+(?:default\s+)?)?(?:async\s+)?function\s+([A-Za-z_$][A-Za-z0-9_$]*)"
@@ -2977,12 +3062,19 @@ def chunk_file(
     ref_base = rel_prefix if rel_prefix is not None else file_path.name
     ext = file_path.suffix.lower()
     is_cached_code = not whole_file and (ext in (".py", ".pyi") or ext in _BRACE_CODE_EXTS)
-    mtime_ns, size = _resolve_file_stat(file_path, stat_tuple) if is_cached_code else (0, -1)
+    is_cached_text = not whole_file and not is_cached_code
+    mtime_ns, size = _resolve_file_stat(file_path, stat_tuple) if (is_cached_code or is_cached_text) else (0, -1)
     if is_cached_code:
         ckey = (str(file_path), max_chars, limit_hint, ref_base, mtime_ns, size)
-        cached_chs = _AST_CHUNK_CACHE.get(ckey)
-        if cached_chs is not None:
-            return [dict(c) for c in cached_chs]
+        with _CACHE_LOCK:
+            cached_chs = _AST_CHUNK_CACHE.get(ckey)
+            if cached_chs is not None:
+                return [dict(c) for c in cached_chs]
+    elif is_cached_text:
+        tkey = (str(file_path), ext, max_chars, limit_hint, ref_base, mtime_ns, size)
+        cached_txt = _text_cache_get(tkey)
+        if cached_txt is not None:
+            return cached_txt
 
     try:
         raw_text = file_path.read_text(encoding="utf-8", errors="replace")
@@ -3017,7 +3109,9 @@ def chunk_file(
 
     if ext in (".py", ".pyi"):
         tok_key = f"{file_path}@{mtime_ns}:{size}"
-        if tok_key not in _PRERANK_FILE_TOKEN_CACHE:
+        with _CACHE_LOCK:
+            has_tok_key = tok_key in _PRERANK_FILE_TOKEN_CACHE
+        if not has_tok_key:
             head_txt = raw_text[:20480]
             h_all = frozenset(_extract_lexical_tokens(head_txt))
             d_all: set[str] = set()
@@ -3026,51 +3120,57 @@ def chunk_file(
             ):
                 sym_nm = dm.group(1)
                 d_all.update({sym_nm.lower()} | set(_split_ident_parts(sym_nm)))
-            while len(_PRERANK_FILE_TOKEN_CACHE) >= 16384:
-                _PRERANK_FILE_TOKEN_CACHE.pop(next(iter(_PRERANK_FILE_TOKEN_CACHE)))
-            _PRERANK_FILE_TOKEN_CACHE[tok_key] = (h_all, frozenset(d_all))
+            tok_entry = (h_all, frozenset(d_all))
+            with _CACHE_LOCK:
+                while len(_PRERANK_FILE_TOKEN_CACHE) >= 16384:
+                    _PRERANK_FILE_TOKEN_CACHE.pop(next(iter(_PRERANK_FILE_TOKEN_CACHE)))
+                _PRERANK_FILE_TOKEN_CACHE[tok_key] = tok_entry
         res_chs = _attach_file_sig(
             _chunk_python_ast(file_path, raw_text, ref_base, max_chars, limit_hint=limit_hint),
             raw_file_sig,
         )
-        while len(_AST_CHUNK_CACHE) >= 4096:
-            _AST_CHUNK_CACHE.pop(next(iter(_AST_CHUNK_CACHE)))
-        _AST_CHUNK_CACHE[(str(file_path), max_chars, limit_hint, ref_base, mtime_ns, size)] = [
-            dict(c) for c in res_chs
-        ]
+        ast_copy = [dict(c) for c in res_chs]
+        with _CACHE_LOCK:
+            while len(_AST_CHUNK_CACHE) >= 4096:
+                _AST_CHUNK_CACHE.pop(next(iter(_AST_CHUNK_CACHE)))
+            _AST_CHUNK_CACHE[(str(file_path), max_chars, limit_hint, ref_base, mtime_ns, size)] = ast_copy
         return res_chs
     if ext in _BRACE_CODE_EXTS:
         res_chs = _attach_file_sig(
             _chunk_brace_code(file_path, raw_text, ref_base, max_chars, limit_hint=limit_hint),
             raw_file_sig,
         )
-        while len(_AST_CHUNK_CACHE) >= 4096:
-            _AST_CHUNK_CACHE.pop(next(iter(_AST_CHUNK_CACHE)))
-        _AST_CHUNK_CACHE[(str(file_path), max_chars, limit_hint, ref_base, mtime_ns, size)] = [
-            dict(c) for c in res_chs
-        ]
+        ast_copy = [dict(c) for c in res_chs]
+        with _CACHE_LOCK:
+            while len(_AST_CHUNK_CACHE) >= 4096:
+                _AST_CHUNK_CACHE.pop(next(iter(_AST_CHUNK_CACHE)))
+            _AST_CHUNK_CACHE[(str(file_path), max_chars, limit_hint, ref_base, mtime_ns, size)] = ast_copy
         return res_chs
     if ext in (".html", ".htm"):
-        return _attach_file_sig(_chunk_html(file_path, raw_text, ref_base, max_chars), raw_file_sig)
-    if ext == ".jsonl":
-        return _attach_file_sig(
+        res_txt = _attach_file_sig(_chunk_html(file_path, raw_text, ref_base, max_chars), raw_file_sig)
+    elif ext == ".jsonl":
+        res_txt = _attach_file_sig(
             _chunk_jsonl(file_path, raw_text, ref_base, max_chars, limit_hint=limit_hint),
             raw_file_sig,
         )
-    if ext == ".json":
-        return _attach_file_sig(
+    elif ext == ".json":
+        res_txt = _attach_file_sig(
             _chunk_json(file_path, raw_text, ref_base, max_chars, limit_hint=limit_hint),
             raw_file_sig,
         )
-    if ext == ".csv":
-        return _attach_file_sig(
+    elif ext == ".csv":
+        res_txt = _attach_file_sig(
             _chunk_csv(file_path, raw_text, ref_base, max_chars, limit_hint=limit_hint),
             raw_file_sig,
         )
-    return _attach_file_sig(
-        _chunk_markdown_or_text(file_path, raw_text, ref_base, max_chars),
-        raw_file_sig,
-    )
+    else:
+        res_txt = _attach_file_sig(
+            _chunk_markdown_or_text(file_path, raw_text, ref_base, max_chars),
+            raw_file_sig,
+        )
+    if is_cached_text:
+        _text_cache_put((str(file_path), ext, max_chars, limit_hint, ref_base, mtime_ns, size), res_txt)
+    return res_txt
 
 
 def _resolve_pattern_alias(pattern: str) -> str:
@@ -3341,10 +3441,16 @@ def compute_lexical_scores(chunks: Sequence[Dict[str, Any]], query_text: str) ->
     df: Counter[str] = Counter()
 
     for ch in chunks:
-        toks = _extract_lexical_tokens(ch["text"])
-        cnt = Counter(toks)
+        cached_lex = ch.get("_lex_tokens")
+        if isinstance(cached_lex, tuple) and len(cached_lex) == 2:
+            cnt, dl = cached_lex
+        else:
+            toks = _extract_lexical_tokens(ch["text"])
+            cnt = Counter(toks)
+            dl = max(1, len(toks))
+            ch["_lex_tokens"] = (cnt, dl)
         doc_counters.append(cnt)
-        doc_lengths.append(max(1, len(toks)))
+        doc_lengths.append(dl)
         for qt in q_unique:
             if qt in cnt:
                 df[qt] += 1
@@ -3459,9 +3565,20 @@ def load_sieve_genomes(
 
     for cp in cand_paths:
         if cp.is_file():
+            mtime_ns, size = _resolve_file_stat(cp, None)
+            gkey = (str(cp.resolve()), mtime_ns, size)
+            with _CACHE_LOCK:
+                cached_g = _SIEVE_GENOME_CACHE.get(gkey)
+            if cached_g is not None:
+                return dict(cached_g[0]), cached_g[1]
             data = json.loads(cp.read_text(encoding="utf-8"))
             if isinstance(data, dict) and ("e4b_sniper_distilled" in data or "w_core" in data):
-                return data, f"file:{cp.name}"
+                src_lbl = f"file:{cp.name}"
+                with _CACHE_LOCK:
+                    if len(_SIEVE_GENOME_CACHE) >= 64:
+                        _SIEVE_GENOME_CACHE.pop(next(iter(_SIEVE_GENOME_CACHE)))
+                    _SIEVE_GENOME_CACHE[gkey] = (dict(data), src_lbl)
+                return data, src_lbl
     return dict(DEFAULT_SIEVE_GENOMES), "builtin_default"
 
 
@@ -3635,19 +3752,19 @@ def _prerank_repo_files(
     wants_tests = any(k in q_low for k in ("pytest", "conftest", "unit test", "test_", "_test.py"))
 
     q_set = {t for t in q_toks if len(t) >= 3}
-    wants_rubi = "rubi" in q_low
     tier1_candidates: List[Tuple[int, Path, str, set[str], set[str], set[str]]] = []
     tier2_scored: List[Tuple[float, int, Path]] = []
-    other_files: List[Path] = []
+    other_files: List[Tuple[int, Path]] = []
     df_t1: Counter[str] = Counter()
 
     need_head_scan = len(files) > 90
-    while len(_PRERANK_FILE_TOKEN_CACHE) >= 16384:
-        _PRERANK_FILE_TOKEN_CACHE.pop(next(iter(_PRERANK_FILE_TOKEN_CACHE)))
+    with _CACHE_LOCK:
+        while len(_PRERANK_FILE_TOKEN_CACHE) >= 16384:
+            _PRERANK_FILE_TOKEN_CACHE.pop(next(iter(_PRERANK_FILE_TOKEN_CACHE)))
 
     for idx_f, fp in enumerate(files):
         if fp.suffix.lower() not in code_exts:
-            other_files.append(fp)
+            other_files.append((idx_f, fp))
             continue
         rel = _rel_ref_prefix(fp, scan_root).replace("\\", "/")
         rel_clean = rel[4:] if rel.startswith("src/") else rel
@@ -3672,15 +3789,17 @@ def _prerank_repo_files(
             )
             if do_t2_head and q_set:
                 ckey_t2 = f"t2:{fp}{_stat_cache_suffix(fp, stat_map)}"
-                t2_toks = _PRERANK_FILE_TOKEN_CACHE.get(ckey_t2)
+                with _CACHE_LOCK:
+                    t2_toks = _PRERANK_FILE_TOKEN_CACHE.get(ckey_t2)
                 if t2_toks is None:
                     try:
                         with fp.open("rb") as fh:
                             head_txt = fh.read(6144).decode("utf-8", errors="ignore")
                         t2_toks = (frozenset(_extract_lexical_tokens(head_txt)), frozenset())
-                        while len(_PRERANK_FILE_TOKEN_CACHE) >= 16384:
-                            _PRERANK_FILE_TOKEN_CACHE.pop(next(iter(_PRERANK_FILE_TOKEN_CACHE)))
-                        _PRERANK_FILE_TOKEN_CACHE[ckey_t2] = t2_toks
+                        with _CACHE_LOCK:
+                            while len(_PRERANK_FILE_TOKEN_CACHE) >= 16384:
+                                _PRERANK_FILE_TOKEN_CACHE.pop(next(iter(_PRERANK_FILE_TOKEN_CACHE)))
+                            _PRERANK_FILE_TOKEN_CACHE[ckey_t2] = t2_toks
                     except OSError:
                         t2_toks = (frozenset(), frozenset())
                 sc += 1.35 * len(q_set & t2_toks[0])
@@ -3694,9 +3813,10 @@ def _prerank_repo_files(
         else:
             head_hits: set[str] = set()
             def_hits: set[str] = set()
-            if need_head_scan and q_set and (wants_rubi or "integrals/rubi/" not in rel_low):
+            if need_head_scan and q_set:
                 ckey = f"{fp}{_stat_cache_suffix(fp, stat_map)}"
-                cached_pair = _PRERANK_FILE_TOKEN_CACHE.get(ckey)
+                with _CACHE_LOCK:
+                    cached_pair = _PRERANK_FILE_TOKEN_CACHE.get(ckey)
                 if cached_pair is None:
                     try:
                         with fp.open("rb") as fh:
@@ -3709,9 +3829,10 @@ def _prerank_repo_files(
                             sym_nm = dm.group(1)
                             d_all.update({sym_nm.lower()} | set(_split_ident_parts(sym_nm)))
                         cached_pair = (h_all, frozenset(d_all))
-                        while len(_PRERANK_FILE_TOKEN_CACHE) >= 16384:
-                            _PRERANK_FILE_TOKEN_CACHE.pop(next(iter(_PRERANK_FILE_TOKEN_CACHE)))
-                        _PRERANK_FILE_TOKEN_CACHE[ckey] = cached_pair
+                        with _CACHE_LOCK:
+                            while len(_PRERANK_FILE_TOKEN_CACHE) >= 16384:
+                                _PRERANK_FILE_TOKEN_CACHE.pop(next(iter(_PRERANK_FILE_TOKEN_CACHE)))
+                            _PRERANK_FILE_TOKEN_CACHE[ckey] = cached_pair
                     except OSError:
                         cached_pair = (frozenset(), frozenset())
                 head_hits = q_set & cached_pair[0]
@@ -3726,8 +3847,6 @@ def _prerank_repo_files(
     tier1_scored: List[Tuple[float, int, Path]] = []
     for idx_f, fp, rel_low, path_toks, head_hits, def_hits in tier1_candidates:
         sc = 1.5 if fp.name != "__init__.py" else 0.0
-        if not wants_rubi and "integrals/rubi/" in rel_low:
-            sc -= 15.0
         for tf in tb_files:
             if rel_low.endswith(tf) or fp.name.lower() == tf:
                 sc += 65.0
@@ -3745,6 +3864,45 @@ def _prerank_repo_files(
     tier1_scored.sort()
     tier2_scored.sort()
 
+    # Score & interleave non-code/doc files (.md, .json, .html, etc.) so mixed repos never starve docs
+    other_scored: List[Tuple[float, int, Path]] = []
+    for idx_f, fp in other_files:
+        rel = _rel_ref_prefix(fp, scan_root).replace("\\", "/")
+        rel_low = rel.lower()
+        sc_o = 0.0
+        o_path_toks = set(_extract_lexical_tokens(rel.replace("/", " ").replace(".", " "))) & q_set
+        if o_path_toks:
+            sc_o += 4.5 * len(o_path_toks)
+        for anc in q_ancs:
+            if anc in rel_low:
+                sc_o += 8.0
+        if q_set:
+            ckey_o = f"oth:{fp}{_stat_cache_suffix(fp, stat_map)}"
+            with _CACHE_LOCK:
+                o_toks = _PRERANK_FILE_TOKEN_CACHE.get(ckey_o)
+            if o_toks is None:
+                try:
+                    with fp.open("rb") as fh:
+                        head_o = fh.read(4096).decode("utf-8", errors="ignore")
+                    o_toks = (frozenset(_extract_lexical_tokens(head_o)), frozenset())
+                    with _CACHE_LOCK:
+                        while len(_PRERANK_FILE_TOKEN_CACHE) >= 16384:
+                            _PRERANK_FILE_TOKEN_CACHE.pop(next(iter(_PRERANK_FILE_TOKEN_CACHE)))
+                        _PRERANK_FILE_TOKEN_CACHE[ckey_o] = o_toks
+                except OSError:
+                    o_toks = (frozenset(), frozenset())
+            sc_o += 1.5 * len(q_set & o_toks[0])
+        if wants_docs and fp.suffix.lower() in (".md", ".rst", ".txt"):
+            sc_o += 10.0
+        other_scored.append((-sc_o, idx_f, fp))
+    other_scored.sort()
+
+    promoted_other = [fp for neg_sc, _, fp in other_scored if (-neg_sc) > 0.0][:16]
+    if not promoted_other and other_scored:
+        promoted_other = [fp for _, _, fp in other_scored[:8]]
+    prom_other_set = set(promoted_other)
+    rem_other = [fp for _, _, fp in other_scored if fp not in prom_other_set]
+
     # Interleave any explicitly high-scoring Tier-2 files (e.g. scripts/prepare_release.py or tutorial target)
     promoted_t2 = [fp for neg_sc, _, fp in tier2_scored if (-neg_sc) >= 12.0][:24]
     prom_set = set(promoted_t2)
@@ -3752,11 +3910,20 @@ def _prerank_repo_files(
     rem_t2 = [fp for _, _, fp in tier2_scored if fp not in prom_set][:rem_t2_cap]
     ordered_t1 = [fp for _, _, fp in tier1_scored]
 
-    if promoted_t2:
-        top_t1 = ordered_t1[:32]
-        rest_t1 = ordered_t1[32:]
-        return top_t1 + promoted_t2 + rest_t1 + rem_t2 + other_files
-    return ordered_t1 + rem_t2 + other_files
+    if not ordered_t1 and not promoted_t2:
+        return promoted_other + rem_other + rem_t2
+    if promoted_other or promoted_t2:
+        return (
+            ordered_t1[:16]
+            + promoted_other[:8]
+            + promoted_t2
+            + ordered_t1[16:48]
+            + promoted_other[8:]
+            + ordered_t1[48:]
+            + rem_t2
+            + rem_other
+        )
+    return ordered_t1 + rem_t2 + rem_other
 
 
 def _whiten_symbol_vectors(raw_map: Mapping[str, Any]) -> Tuple[Dict[str, List[float]], float]:
@@ -4003,10 +4170,16 @@ def extract_code_graph_features(
     doc_lengths: List[int] = []
     df: Counter[str] = Counter()
     for ch in chunks:
-        toks = _extract_lexical_tokens(ch["text"])
-        cnt = Counter(toks)
+        cached_lex = ch.get("_lex_tokens")
+        if isinstance(cached_lex, tuple) and len(cached_lex) == 2:
+            cnt, dl = cached_lex
+        else:
+            toks = _extract_lexical_tokens(ch["text"])
+            cnt = Counter(toks)
+            dl = max(1, len(toks))
+            ch["_lex_tokens"] = (cnt, dl)
         doc_counters.append(cnt)
-        doc_lengths.append(max(1, len(toks)))
+        doc_lengths.append(dl)
         for qt in q_unique:
             if qt in cnt:
                 df[qt] += 1
@@ -4965,13 +5138,17 @@ def _count_warm_ast_hits(
     max_chars: int,
     stat_map: Mapping[Path, Tuple[int, int]],
 ) -> int:
-    if not probe_files or not _AST_CHUNK_CACHE:
+    if not probe_files:
+        return 0
+    with _CACHE_LOCK:
+        ast_keys = list(_AST_CHUNK_CACHE.keys())
+    if not ast_keys:
         return 0
     probe_targets: Dict[str, Optional[Tuple[int, int]]] = {
         str(fp): stat_map.get(fp) for fp in probe_files
     }
     matched_paths: set[str] = set()
-    for ckey in _AST_CHUNK_CACHE.keys():
+    for ckey in ast_keys:
         if len(ckey) < 6:
             continue
         p_str, c_chars, c_lim, _rel, mtime_ns, size = ckey
@@ -5697,12 +5874,22 @@ def fallback_evaluate(
     ssot: str,
     labels: Dict[str, str],
     threshold: float = 0.55,
+    precomputed_lex: Optional[Sequence[float]] = None,
 ) -> List[Dict[str, Any]]:
     """Deterministic lexical + Thai 3-gram + subset-safe contradiction fallback."""
-    lex_scores = compute_lexical_scores(chunks, query or ssot)
+    if precomputed_lex is not None and len(precomputed_lex) == len(chunks):
+        lex_scores = list(precomputed_lex)
+    else:
+        lex_scores = compute_lexical_scores(chunks, query or ssot)
     ssot_nums = _significant_numbers(ssot) if ssot else set()
     negation_markers = {"not", "never", "false", "deprecated", "legacy", "unsupported", "removed"}
     ssot_negations = set(LATIN_TOKEN_RE.findall(ssot.lower())) & negation_markers
+
+    # Pre-tokenize classify labels once outside the chunk loop (O(N + |L|) instead of O(N * |L|))
+    label_token_sets: List[Tuple[str, set[str]]] = []
+    if mode == "classify":
+        for lbl, desc in labels.items():
+            label_token_sets.append((lbl, set(_extract_lexical_tokens(f"{lbl} {desc}"))))
 
     results: List[Dict[str, Any]] = []
     for ch, lex in zip(chunks, lex_scores):
@@ -5711,7 +5898,7 @@ def fallback_evaluate(
         has_code = "```" in txt or "`" in txt
         has_table = "|" in txt
         item = dict(ch)
-        item["engine"] = "pure-python-fallback"
+        item["engine"] = "lexical_fallback"
         item["lexical_score"] = lex
 
         if mode == "shortlist":
@@ -5754,10 +5941,15 @@ def fallback_evaluate(
                 }
             )
         elif mode == "classify":
-            best_label = next(iter(labels.keys()), "unknown")
+            cached_lex = ch.get("_lex_tokens")
+            if isinstance(cached_lex, tuple) and len(cached_lex) == 2:
+                ch_tok_set = set(cached_lex[0].keys())
+            else:
+                ch_tok_set = set(_extract_lexical_tokens(txt))
+            best_label = label_token_sets[0][0] if label_token_sets else "unknown"
             best_score = -1.0
-            for lbl, desc in labels.items():
-                lbl_lex = compute_lexical_scores([ch], f"{lbl} {desc}")[0]
+            for lbl, ltoks in label_token_sets:
+                lbl_lex = (len(ch_tok_set & ltoks) / max(1, len(ltoks))) if ltoks else 0.0
                 if lbl_lex > best_score:
                     best_score = lbl_lex
                     best_label = lbl
@@ -6305,6 +6497,13 @@ def run_triage(
         )
 
     hw = _resolve_hardware_profile(profile=profile, agent_tier=agent_tier, device=device)
+    # R-10: Fail closed ONLY on explicit profile='nano' + mode='rubric' (fallback ignores rubric query)
+    if hw["profile"] == "nano" and hw["profile_explicit"] and mode == "rubric":
+        raise ValueError(
+            "Mode 'rubric' is not supported under explicit profile='nano' "
+            "(Stage 0 lexical fallback ignores rubric queries). "
+            "Use profile='auto'|'edge'|'workstation'|'max' for neural rubric evaluation."
+        )
     eff_views = max(1, min(3, int(views)))
     if hw["profile"] == "max" and vega and int(views) == 1:
         eff_views = 3
@@ -6354,11 +6553,13 @@ def run_triage(
             "meta": {
                 "version": __version__,
                 "profile": hw["profile"],
+                "resolved_profile": hw["profile"],
                 "agent_tier": hw["agent_tier"],
                 "mode": mode,
                 "thorough": thorough,
                 "rubric_preset": rubric_preset if mode == "rubric" else None,
                 "files_scanned": 0,
+                "files_chunked": 0,
                 "chunks_evaluated": 0,
                 "truncated_chunks": 0,
                 "vega_escalated": 0,
@@ -6369,6 +6570,7 @@ def run_triage(
 
     all_chunks: List[Dict[str, Any]] = []
     truncated_chunks = 0
+    files_chunked = 0
     hard_cap = max_chunks + 1
 
     for fpath in files:
@@ -6382,16 +6584,18 @@ def run_triage(
             limit_hint=remaining_hint,
             stat_tuple=stat_map.get(fpath),
         )
+        files_chunked += 1
         all_chunks.extend(extracted)
         if len(all_chunks) >= hard_cap:
             break
 
+    files_skipped_by_cap = max(0, len(files) - files_chunked)
     if len(all_chunks) > max_chunks:
         truncated_chunks = len(all_chunks) - max_chunks
         all_chunks = all_chunks[:max_chunks]
         print(
             f"[XLaya] Warning: chunk count exceeded max_chunks={max_chunks}; "
-            f"truncated {truncated_chunks}+ trailing chunks.",
+            f"truncated {truncated_chunks}+ trailing chunks ({files_chunked}/{len(files)} files chunked).",
             file=sys.stderr,
         )
 
@@ -6401,11 +6605,13 @@ def run_triage(
             "meta": {
                 "version": __version__,
                 "profile": hw["profile"],
+                "resolved_profile": hw["profile"],
                 "agent_tier": hw["agent_tier"],
                 "mode": mode,
                 "thorough": thorough,
                 "rubric_preset": rubric_preset if mode == "rubric" else None,
                 "files_scanned": len(files),
+                "files_chunked": files_chunked,
                 "chunks_evaluated": 0,
                 "truncated_chunks": truncated_chunks,
                 "vega_escalated": 0,
@@ -6430,11 +6636,12 @@ def run_triage(
         ranked_indices.sort()
         all_chunks = [all_chunks[i] for i in ranked_indices]
 
+    laya_installed, laya_ver = _pkg_version("laya", "laya")
     if hw["stage0_only"]:
-        laya_ok, laya_ver = False, None
+        laya_ok = False
         resolved_device = "cpu"
     else:
-        laya_ok, laya_ver = _pkg_version("laya", "laya")
+        laya_ok = laya_installed
         resolved_device = (
             hw["device"]
             if (hw["profile_explicit"] and (device or "auto").strip().lower() in ("", "auto"))
@@ -6455,11 +6662,23 @@ def run_triage(
 
     if not laya_ok:
         sieve_meta_extra: Dict[str, Any] = {}
+        is_explicit_nano = hw["stage0_only"] and hw["profile_explicit"]
+        is_degraded = (mode != "shortlist") or (not is_explicit_nano)
+        eff_engine = "lexical_fallback" if is_degraded else "xlaya-nano-sieve"
         if mode == "shortlist":
-            sel_top = top_k if (top_k is not None and top_k > 0) else (
-                hw["default_top_k"] if (hw["agent_tier_explicit"] or hw["profile"] == "nano") else 10
+            if top_k is not None and top_k > 0:
+                sel_top = top_k
+            elif thorough:
+                sel_top = max(20, hw["default_top_k"])
+            elif hw["agent_tier_explicit"] or hw["profile"] == "nano":
+                sel_top = hw["default_top_k"]
+            else:
+                sel_top = 10
+            sel_bud = (
+                hw["token_budget"]
+                if (not thorough and (hw["agent_tier_explicit"] or hw["profile"] == "nano"))
+                else 100000
             )
-            sel_bud = hw["token_budget"] if (hw["agent_tier_explicit"] or hw["profile"] == "nano") else 100000
             sv0 = _run_sieve_on_chunks(
                 all_chunks,
                 query,
@@ -6499,7 +6718,7 @@ def run_triage(
                 item = dict(ch)
                 item.update(
                     {
-                        "engine": "xlaya-nano-sieve" if hw["profile"] == "nano" else "pure-python-fallback",
+                        "engine": eff_engine,
                         "score": exp_sc,
                         "expected_score": exp_sc,
                         "sieve_score": round(core_sc[i], 4),
@@ -6520,13 +6739,22 @@ def run_triage(
                     }
                 )
                 enriched.append(item)
-            if (top_k is None or top_k > 0) and (hw["agent_tier_explicit"] or hw["profile"] == "nano"):
+            if (
+                not thorough
+                and (top_k is None or top_k > 0)
+                and (hw["agent_tier_explicit"] or hw["profile"] == "nano")
+            ):
                 top_k = len(sel_idxs)
         else:
-            enriched = fallback_evaluate(all_chunks, mode, query, ssot, labels_dict, threshold=threshold)
-            if hw["profile"] == "nano":
-                for item in enriched:
-                    item["engine"] = "xlaya-nano-sieve"
+            enriched = fallback_evaluate(
+                all_chunks,
+                mode,
+                query,
+                ssot,
+                labels_dict,
+                threshold=threshold,
+                precomputed_lex=[c["lexical_score"] for c in all_chunks],
+            )
             g_src = "stage0_fallback"
             used_tok = sum(max(1, int(round(_estimate_tokens(c["text"])))) for c in all_chunks[:10])
         if thorough and mode == "rubric":
@@ -6540,13 +6768,16 @@ def run_triage(
         meta: Dict[str, Any] = {
             "version": __version__,
             "profile": hw["profile"],
+            "resolved_profile": hw["profile"],
             "agent_tier": hw["agent_tier"],
+            "engine": eff_engine,
+            "degraded": is_degraded,
             "genome_source": g_src,
             "selected_tokens": used_tok,
-            "laya_available": False,
-            "laya_version": None,
-            "model": "xlaya-nano-sieve" if hw["profile"] == "nano" else "pure-python-fallback",
-            "language_route": "nano" if hw["profile"] == "nano" else "fallback",
+            "laya_available": "skipped_in_nano" if is_explicit_nano else laya_installed,
+            "laya_version": laya_ver,
+            "model": eff_engine,
+            "language_route": "nano" if is_explicit_nano and not is_degraded else "fallback",
             "language_routing": {
                 "english": 0,
                 "multilingual": 0,
@@ -6559,10 +6790,17 @@ def run_triage(
             "thorough": thorough,
             "rubric_preset": rubric_preset if mode == "rubric" else None,
             "files_scanned": len(files),
+            "files_chunked": files_chunked,
             "chunks_evaluated": len(enriched),
             "truncated_chunks": truncated_chunks,
             "vega_escalated": 0,
         }
+        if files_skipped_by_cap > 0:
+            meta["files_skipped_by_cap"] = files_skipped_by_cap
+        if is_degraded:
+            meta["degraded_reason"] = (
+                "stage0_nano_no_nli" if is_explicit_nano else "laya_unavailable_lexical_fallback"
+            )
         meta.update(sieve_meta_extra)
         if prefiltered_from is not None:
             meta["lexical_prefiltered_from"] = prefiltered_from
@@ -6830,7 +7068,10 @@ def run_triage(
         meta = {
             "version": __version__,
             "profile": hw["profile"],
+            "resolved_profile": hw["profile"],
             "agent_tier": hw["agent_tier"],
+            "engine": "laya",
+            "degraded": False,
             "laya_available": True,
             "laya_version": laya_ver,
             "model": model_summary,
@@ -6847,10 +7088,13 @@ def run_triage(
             "thorough": thorough,
             "rubric_preset": rubric_preset if mode == "rubric" else None,
             "files_scanned": len(files),
+            "files_chunked": files_chunked,
             "chunks_evaluated": len(enriched),
             "truncated_chunks": truncated_chunks,
             "vega_escalated": 0,
         }
+        if files_skipped_by_cap > 0:
+            meta["files_skipped_by_cap"] = files_skipped_by_cap
         if prefiltered_from is not None:
             meta["lexical_prefiltered_from"] = prefiltered_from
 
@@ -6966,16 +7210,24 @@ def run_triage(
         meta["file_summaries"] = _compute_file_summaries(enriched, mode=mode)
 
     if top_k is None:
-        eff_top_k = 0 if (mode == "classify" or thorough) else 10
+        if mode == "classify":
+            eff_top_k = 0
+        elif thorough:
+            # R-11: Cap thorough default at 20 on non-classify modes to prevent MB-scale context dumps
+            eff_top_k = 20
+        else:
+            eff_top_k = 10
     else:
         eff_top_k = int(top_k)
 
-    # Mode-specific result slicing (BUG-A5)
+    # Mode-specific result slicing (BUG-A5 + R-11 results_truncated_from)
+    pool_len = len(enriched)
     if mode == "contradiction":
         flagged_items = [r for r in enriched if r.get("flagged")]
         meta["flagged_count"] = len(flagged_items)
         if flagged_items:
-            selected = flagged_items
+            pool_len = len(flagged_items)
+            selected = flagged_items[:eff_top_k] if eff_top_k > 0 else flagged_items
         else:
             selected = enriched[:eff_top_k] if eff_top_k > 0 else (enriched if thorough else [])
     elif mode == "classify":
@@ -6983,23 +7235,71 @@ def run_triage(
     else:
         selected = enriched[:eff_top_k] if eff_top_k > 0 else enriched
 
+    if eff_top_k > 0 and pool_len > len(selected):
+        meta["results_truncated_from"] = pool_len
+
+    # R-13: Compact JSON — omit empty strings, None, zero-defaults, & redundant mirrored fields
+    # while strictly preserving `expected_score`, `ref`, `file`, `heading`, and mode-required fields.
+    meta_engine_str = str(meta.get("engine") or "")
+    meta_model_str = str(meta.get("model") or "")
     clean_results: List[Dict[str, Any]] = []
     for item in selected:
         cleaned = {
             k: v
             for k, v in item.items()
-            if k not in ("text", "_full_text", "_ast_meta", "_file_sig")
+            if k not in ("text", "_full_text", "_ast_meta", "_file_sig", "_lex_tokens")
         }
         raw_meta = item.get("_ast_meta")
         if isinstance(raw_meta, Mapping):
-            cleaned.setdefault("symbol", raw_meta.get("symbol", ""))
-            cleaned.setdefault(
-                "canonical_symbol",
-                raw_meta.get("canonical_symbol", raw_meta.get("symbol", "")),
-            )
-            cleaned.setdefault("node_kind", raw_meta.get("node_kind", ""))
-            cleaned.setdefault("skeleton_header", str(raw_meta.get("skeleton_header") or ""))
-        clean_results.append(cleaned)
+            sym = raw_meta.get("symbol") or ""
+            csym = raw_meta.get("canonical_symbol") or ""
+            nkind = raw_meta.get("node_kind") or ""
+            skel = str(raw_meta.get("skeleton_header") or "")
+            if sym:
+                cleaned.setdefault("symbol", sym)
+            if csym and csym != sym:
+                cleaned.setdefault("canonical_symbol", csym)
+            if nkind:
+                cleaned.setdefault("node_kind", nkind)
+            if skel:
+                cleaned.setdefault("skeleton_header", skel)
+
+        # Strip redundant mirrored keys (name/start_line/end_line encoded in file & ref)
+        cleaned.pop("name", None)
+        ref_val = str(cleaned.get("ref") or "")
+        if "#L" in ref_val or "#item-" in ref_val:
+            cleaned.pop("start_line", None)
+            cleaned.pop("end_line", None)
+
+        # Deduplicate score vs expected_score (preserving expected_score per R-13)
+        if "expected_score" in cleaned and cleaned.get("score") == cleaned.get("expected_score"):
+            cleaned.pop("score", None)
+        elif mode == "contradiction" and cleaned.get("score") == 0.0:
+            cleaned.pop("score", None)
+
+        # Deduplicate sieve_probability vs confidence & canonical_symbol vs symbol
+        if "confidence" in cleaned and cleaned.get("sieve_probability") == cleaned.get("confidence"):
+            cleaned.pop("sieve_probability", None)
+        if cleaned.get("canonical_symbol") and cleaned.get("canonical_symbol") == cleaned.get("symbol"):
+            cleaned.pop("canonical_symbol", None)
+
+        # Omit zero-default fields irrelevant to the active mode
+        if mode != "contradiction" and not ssot and cleaned.get("noul") == 0.0:
+            cleaned.pop("noul", None)
+        if mode != "shortlist" and cleaned.get("lexical_score") == 0.0:
+            cleaned.pop("lexical_score", None)
+        if cleaned.get("engine") in (meta_engine_str, meta_model_str):
+            cleaned.pop("engine", None)
+
+        # Strip None and empty string values (preserving `ref` and `file`)
+        compact: Dict[str, Any] = {}
+        for k, v in cleaned.items():
+            if v is None:
+                continue
+            if isinstance(v, str) and not v and k not in ("ref", "file"):
+                continue
+            compact[k] = v
+        clean_results.append(compact)
     meta["results_returned"] = len(clean_results)
     meta["elapsed_ms"] = round((time.perf_counter() - t0) * 1000.0, 2)
 
@@ -7510,7 +7810,7 @@ def _print_human_report(payload: Dict[str, Any], args: argparse.Namespace) -> No
             print(
                 f"  [{flag_str}] P(eff)={r.get('noul', 0.0):.3f} "
                 f"(rel={r.get('relevance', 0.0):.2f} × raw={r.get('noul_raw', 0.0):.2f}){dis_tag}{v_tag} "
-                f"| {r['ref']:36s} | {r['heading'][:34]}"
+                f"| {r['ref']:36s} | {r.get('heading', '')[:34]}"
             )
     elif args.mode == "shortlist":
         print(f"Top-{len(shown)} Hybrid Shortlisted Sections for query: {args.query!r}")
@@ -7520,7 +7820,7 @@ def _print_human_report(payload: Dict[str, Any], args: argparse.Namespace) -> No
             print(
                 f"  {idx:2d}. hyb={r.get('hybrid_score', 0.0):.3f} "
                 f"(neural={r.get('expected_score', 0.0):.2f}/4.00, lex={r.get('lexical_score', 0.0):.2f})"
-                f"{dis_tag}{v_tag} | {r['ref']:36s} | {r['heading'][:32]}"
+                f"{dis_tag}{v_tag} | {r['ref']:36s} | {r.get('heading', '')[:32]}"
             )
     elif args.mode == "classify":
         print(f"Classification Results ({len(shown)} chunks):")
@@ -7529,7 +7829,7 @@ def _print_human_report(payload: Dict[str, Any], args: argparse.Namespace) -> No
             dis_tag = f" | dis={r['disagreement']:.2f}" if "disagreement" in r else ""
             print(
                 f"  choice={str(r.get('choice', '')):18s} | conf={r.get('confidence', 0.0):.3f}"
-                f"{dis_tag}{v_tag} | {r['ref']:36s} | {r['heading'][:34]}"
+                f"{dis_tag}{v_tag} | {r['ref']:36s} | {r.get('heading', '')[:34]}"
             )
     else:
         print(f"Rubric Completeness Sweep (top {len(shown)} of {meta.get('chunks_evaluated', 0)} chunks):")
@@ -7542,7 +7842,7 @@ def _print_human_report(payload: Dict[str, Any], args: argparse.Namespace) -> No
             print(
                 f"  score={r.get('expected_score', r.get('score', 0.0)):.2f}/4.00{facet_part} "
                 f"| conf={r.get('confidence', 0.0):.3f}{contra_part}{v_tag} "
-                f"| {r['ref']:36s} | {r['heading'][:34]}"
+                f"| {r['ref']:36s} | {r.get('heading', '')[:34]}"
             )
 
 
@@ -7649,7 +7949,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
         "--top-k",
         type=int,
         default=None,
-        help="Top results to return (default: 10 for shortlist/rubric/contradiction, 0 [all] for classify/thorough)",
+        help="Top results to return (default: 10, 20 when --thorough on non-classify modes, 0 [all] for classify)",
     )
     parser.add_argument(
         "--threshold",

@@ -11,8 +11,8 @@ description: >
 Operate an AI-first Obsidian Second Brain structured as a **Flat-Root 2-Hop Small-World Knowledge Graph (GraphRAG)** (`/xobsidian`, alias `/obsidian-vault`). This skill is 100% repository-agnostic and resolves the active vault dynamically across Windows, macOS, and Linux—even when the IDE workspace is opened inside a child project or separate repository.
 
 > [!IMPORTANT]
-> **Strict Opt-In Combinator Invariant**:
-> Other XBoost workspace skills ([`/xbrief`](../xbrief/SKILL.md), [`/xplan`](../xplan/SKILL.md), [`/xsync`](../xsync/SKILL.md), [`/xdeep-research`](../xdeep-research/SKILL.md), [`/xboost`](../xboost/SKILL.md), [`/xlearn`](../xlearn/SKILL.md), [`/xcreate-skill`](../xcreate-skill/SKILL.md), [`/xultra`](../xultra/SKILL.md), [`/xkickoff`](../xkickoff/SKILL.md), `/goal`) **MUST NEVER** read from or write to the Obsidian vault unless `/xobsidian` (or `/obsidian-vault`) is explicitly included in the user's command combination (e.g., `/xdeep-research /xboost /xobsidian`).
+> **Strict Opt-In Combinator Invariant (with `DIRTY_IN_SESSION` Carve-Out)**:
+> Other XBoost workspace skills ([`/xbrief`](../xbrief/SKILL.md), [`/xplan`](../xplan/SKILL.md), [`/xsync`](../xsync/SKILL.md), [`/xdeep-research`](../xdeep-research/SKILL.md), [`/xboost`](../xboost/SKILL.md), [`/xlearn`](../xlearn/SKILL.md), [`/xcreate-skill`](../xcreate-skill/SKILL.md), [`/xultra`](../xultra/SKILL.md), [`/xkickoff`](../xkickoff/SKILL.md), `/goal`) do not read from or write to the Obsidian vault unless `/xobsidian` (or `/obsidian-vault`) is explicitly included in the user's command (e.g., `/xdeep-research /xboost /xobsidian`)—with one narrow session-integrity carve-out: resyncing vault notes already modified earlier in the same session and marked `DIRTY_IN_SESSION` in `xboost_state.md` (§4 `/xboost /xobsidian`).
 
 ---
 
@@ -75,18 +75,9 @@ print("HOP0_ROUTER:", routers[0] if routers else None)
 ## 2. 2-Hop Small-World GraphRAG Architecture
 
 The vault uses a **100% flat root directory (`<VAULT_ROOT>/*.md`)** so file tools (`read_file`, `grep`, `glob`) resolve every note deterministically without subfolder guessing:
+`Hop 0 (00 *Index*.md)` → `Hop 1 (Hub - *.md, #tier/hub)` → `Hop 2A (#tier/method) ↔ Hop 2B (#tier/asset) ↔ Hop 2C (#tier/package)` *(Typed Cross-Domain Bridges & Quantified Proof Links)*
 
-```mermaid
-flowchart LR
-    Hop0["Hop 0: Root Index Router (00 *Index*.md)"] --> Hop1["Hop 1: Constellation Hubs (Hub - *.md)"]
-    Hop1 --> Method["Hop 2A: Methods & Standards (#tier/method)"]
-    Hop1 --> Asset["Hop 2B: Assets, Components & Cases (#tier/asset)"]
-    Hop1 --> Proof["Hop 2C: Packages, Systems & Proofs (#tier/package)"]
-    Method <-->|"Typed Cross-Domain Bridges"| Asset
-    Asset <-->|"Quantified Proof Links"| Proof
-```
-
-* **Hop 0 (Root Index Router — `00 *Index*.md`)**: Single-file manifest cataloging all Master Domain Hubs and Subsystem Constellation Hubs. **Always read Hop 0 first.**
+* **Hop 0 (Root Index Router — `00 *Index*.md`)**: Single-file manifest cataloging all Master Domain Hubs and Subsystem Constellation Hubs. Read Hop 0 first when discovering an unfamiliar domain or verifying vault-wide counts.
 * **Hop 1 (Constellation Hubs — `Hub - *.md`, `#tier/hub`)**: High-degree index notes organizing each domain subsystem with structured summary tables and direct `[[wikilinks]]` to atomic leaf nodes.
 * **Hop 2 (Atomic Leaf Nodes)**:
   * `#tier/method`: Governing equations, numerical algorithms, engineering standards, architectural invariants, and analytical proofs.
@@ -94,8 +85,8 @@ flowchart LR
   * `#tier/package` (or vault-specific `#tier/proof` / `#tier/career-cluster`): Open-source packages, production systems, and quantified engineering proofs.
 
 ### Fast 2-Hop Retrieval Workflow
-1. **Hop 0 Read**: View `00 *Index*.md` inside `VAULT_ROOT` to identify the relevant `Hub - *.md` file(s).
-2. **Hop 1 Read**: View the target `Hub - *.md` table to identify the exact atomic notes (`[[Note Name]]`), then read only the specific atomic notes linked to the active task.
+1. **Hop 0 Read (or Direct Hop-1 Jump)**: Read `00 *Index*.md` inside `VAULT_ROOT` to locate the target `Hub - *.md` file(s)—or jump directly to `Hub - *.md` when the target Hub filename is already known in-session.
+2. **Hop 1 Read**: Inspect the target `Hub - *.md` table to identify the exact atomic notes (`[[Note Name]]`), then read only the specific atomic notes linked to the active task.
 
 ---
 
@@ -163,13 +154,13 @@ When `/xobsidian` is combined with other slash skills in the same prompt, execut
 | **`/xlearn /xobsidian`** & **`/xcreate-skill /xobsidian`** | Resolve `VAULT_ROOT` → Read `00 *Index*.md` → `Hub - *` to cross-check existing `#tier/method` and `#tier/package` notes before Playbook or skill distillation. | After [`/xlearn`](../xlearn/SKILL.md) updates the Elastic Recursive Playbooks (`Tier 1–3`) (or [`/xcreate-skill`](../xcreate-skill/SKILL.md) passes Tier 3 `audit_engine.py --platform skill`), mint/update converged atomic notes in `VAULT_ROOT` and run the Graph Integrity Gate (`BROKEN=0`, `ORPHANS=0`, `DUP_NEIGHBOR_GROUPS=0`). |
 | **`/xsync /xobsidian`** | Resolve `VAULT_ROOT` alongside the workspace relation set. | Synchronize both project repository documentation AND matching atomic notes / `Hub - *` tables in `VAULT_ROOT` (clearing any `DIRTY_IN_SESSION` flags). |
 | **`/xocr /xobsidian`** *(or auto-triggered on PDF/image sources)* | Resolve `VAULT_ROOT` and run [`/xocr`](../xocr/SKILL.md) ([`../xocr/scripts/ocr_runner.py`](../xocr/scripts/ocr_runner.py)) on target PDF papers, technical reports, or image tables (`garble_ratio == 0.0`). | Distill `extracted_document.md` and `table_p*.csv` into atomic vault notes (`#tier/method`, `#tier/asset`) + `Hub - *.md` tables with `0%` glyph/encoding corruption (`garble_ratio == 0.0`) or collapsed tables, then run the Graph Integrity Gate. |
-| **`/xobsidian /xultra`** *(or with `run_workflow` / active `/swarm`)* | Resolve `VAULT_ROOT` → Parallel read-only 2-Hop Scouts (`workspace:"inherit"` in `/swarm`) inspect candidate `Hub - *.md` constellations by domain cluster. | Lock a **Pre-Assigned Bridge Matrix** in the [`/xultra`](../xultra/SKILL.md) Shared Seam Header (assigning each target note a guaranteed-unique `[[wikilink]]` neighbor signature before spawning builders); under `run_workflow` or `/swarm`, 2-Hop scouts run read-only (`workspace:"inherit"`), while **strictly 1 designated Vault Writer** updates `Hub - *.md` tables & `.obsidian/graph.json`, followed by the 1-line Graph Integrity Gate (`BROKEN=0`, `ORPHANS=0`, `DUP_NEIGHBOR_GROUPS=0`). |
+| **`/xobsidian /xultra`** *(or with `run_workflow`, active `/swarm`, or a multi-milestone team)* | Resolve `VAULT_ROOT` → Parallel read-only 2-Hop Scouts (`workspace:"inherit"` in `/swarm`) inspect candidate `Hub - *.md` constellations (or jump directly to known Hubs) and share receipts via `#seq` / `fork:"<member>"` so peers avoid repeating Hop 0/1 reads. | Lock a **Pre-Assigned Bridge Matrix** in the [`/xultra`](../xultra/SKILL.md) Shared Seam Header (assigning each target note a guaranteed-unique `[[wikilink]]` neighbor signature before spawning builders); under `run_workflow` or `/swarm`, 2-Hop scouts run read-only (`workspace:"inherit"`), while **strictly 1 designated Vault Writer** (never Coordinator inline in `/swarm`) updates `Hub - *.md` tables, `00 *Index*.md` node counts, & `.obsidian/graph.json`, followed by the 1-line Graph Integrity Gate (`BROKEN=0`, `ORPHANS=0`, `DUP_NEIGHBOR_GROUPS=0`). Multi-milestone team agents never write `VAULT_ROOT`; the main agent ratchets their landed outputs as that single writer. |
 
 ---
 
 ## 5. Completion Checklist
 
 - [ ] **Dynamic Vault Resolution**: Located `VAULT_ROOT` and `00 *Index*.md` via `obsidian.json` or `.obsidian/` marker scan with zero hardcoded paths.
-- [ ] **2-Hop Navigation Used**: Traversed `00 *Index*.md` → `Hub - *.md` → Atomic Nodes without blind full-vault dumping.
-- [ ] **Hub Index Synchronized**: Every newly created atomic note is linked inside its parent `Hub - *.md` table and `00 *Index*.md` (if a new hub was added).
+- [ ] **2-Hop Navigation Used**: Traversed `00 *Index*.md` → `Hub - *.md` → Atomic Nodes (or direct Hop-1 Hub jump when known in-session) without blind full-vault dumping.
+- [ ] **Hub & Hop-0 Index Synchronized**: Every newly created or relocated atomic note is linked inside its parent `Hub - *.md` table, and both the Hub's atomic node count and `00 *Index*.md`'s matching Hub count are updated.
 - [ ] **Graph Integrity Verified**: Confirmed `BROKEN=0`, `ORPHANS=0`, and `DUP_NEIGHBOR_GROUPS=0` via the 1-line verification check.

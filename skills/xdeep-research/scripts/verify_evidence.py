@@ -12,6 +12,7 @@ import sys
 import re
 import json
 import argparse
+import http.client
 from pathlib import Path
 from urllib.parse import urlparse
 from urllib.request import Request, urlopen
@@ -61,41 +62,56 @@ def is_root_domain_url(url: str) -> bool:
 
 
 def check_url_http(url: str, timeout: float = 8.0):
-    """Probe URL reachability via HEAD then GET fallback with a standard browser User-Agent."""
-    headers = {
+    """Probe URL reachability via HEAD with fast short-circuit on transport/rate-limit errors, else ranged/full GET."""
+    base_headers = {
         "User-Agent": (
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
             "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
         ),
         "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
     }
-    for method in ("HEAD", "GET"):
+    attempts = (
+        ("HEAD", base_headers),
+        ("GET", {**base_headers, "Range": "bytes=0-1023"}),
+        ("GET", base_headers),
+    )
+    for idx, (method, req_headers) in enumerate(attempts):
         try:
-            req = Request(url, headers=headers, method=method)
-            with urlopen(req, timeout=timeout) as resp:
+            req = Request(url, headers=req_headers, method=method)
+            with urlopen(req, timeout=timeout) as resp:  # nosec B310
                 code = getattr(resp, "status", 200)
                 if 200 <= code < 400:
                     return True, code, "OK"
+                if idx >= 1:
+                    return False, code, f"HTTP {code}"
         except HTTPError as e:
-            if method == "HEAD":
+            if e.code in (401, 406, 429):
+                # Short-circuit immediately on auth/rate-limited routes without a redundant GET
+                return True, e.code, f"Protected/Rate-Limited ({e.code})"
+            if idx == 0 and e.code in (400, 403, 404, 405, 500, 501, 502, 503):
                 continue
-            if e.code in (401, 403, 406, 429):
-                # Bot-protected / rate-limited server, but route exists (not 404)
+            if idx == 1 and e.code == 416:
+                # Range Not Satisfiable (e.g., 0-byte body or strict origin) — retry once without Range
+                continue
+            if e.code == 403:
                 return True, e.code, f"Protected/Rate-Limited ({e.code})"
             if e.code == 503:
                 # Temporarily unavailable — surface as Advisory Warning rather than silent OK
                 return "warn", e.code, f"Service Unavailable ({e.code})"
             return False, e.code, f"HTTP {e.code}"
-        except URLError as e:
-            if method == "HEAD":
+        except http.client.HTTPException as e:
+            if idx == 0:
+                # Some servers drop connections on HEAD (e.g., RemoteDisconnected) — fall back to GET
                 continue
+            return False, 0, f"Error ({e})"
+        except URLError as e:
             reason_str = str(e.reason)
             if "CERTIFICATE_VERIFY_FAILED" in reason_str:
                 return True, 0, "SSL-Chain-Warning (Host Reachable)"
+            # Short-circuit DNS/connection/timeout transport failures (avoid 16s double-timeout)
             return False, 0, f"URLError ({e.reason})"
         except Exception as e:
-            if method == "HEAD":
-                continue
+            # Short-circuit socket/TimeoutError failures immediately on HEAD
             return False, 0, f"Error ({e})"
     return False, 0, "Unreachable"
 

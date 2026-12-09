@@ -13,11 +13,13 @@ Repository-agnostic deterministic verifier for Markdown (.md) and HTML (.html) s
 
 import argparse
 import hashlib
+import html
 import json
 import os
 import re
 import subprocess
 import sys
+import unicodedata
 from pathlib import Path
 from urllib.parse import unquote
 
@@ -50,6 +52,104 @@ MULTI_TERM_MATH_RE = re.compile(
 )
 TRIVIAL_UNIT_POW_RE = re.compile(r"^[A-Za-z0-9]+\^(?:\{?[0-9+\-]+\}?)$")
 MD_LINK_RE = re.compile(r"\[([^\]]+)\]\(([^)]+)\)")
+MD_HEADING_RE = re.compile(r"^ {0,3}(?:>[ \t]?)*#{1,6}[ \t]+(.+?)(?:[ \t]+#+)?[ \t]*$")
+SETEXT_RE = re.compile(r"^ {0,3}((?:>[ \t]?)*)(?:=+|-+)[ \t]*$")
+BQ_PREFIX_RE = re.compile(r"^ {0,3}((?:>[ \t]?)*)(.*)$")
+NON_SETEXT_PREV_RE = re.compile(r"^(?:[-*+][ \t]|\d+[.)][ \t]|\||<!--|<|#{1,6}[ \t])")
+HTML_ANCHOR_RE = re.compile(
+    r"<[a-zA-Z][\w:-]*\s[^>]*?\bid\s*=\s*[\"']([^\"']+)[\"']"
+    r"|<a\s[^>]*?\bname\s*=\s*[\"']([^\"']+)[\"']",
+    re.IGNORECASE,
+)
+LINE_ANCHOR_RE = re.compile(r"^L\d+(?:-L?\d+)?$")
+
+
+def _slugify_heading(raw_text: str) -> str:
+    """Convert raw Markdown heading text to a GitHub-style slug (github-slugger rules)."""
+    text = re.sub(r"!?\[([^\]]*)\]\([^)]*\)", r"\1", raw_text)
+    text = re.sub(r"!?\[([^\]]+)\]\[[^\]]*\]", r"\1", text)
+    text = re.sub(r"<[^>]+>", "", text)
+    text = html.unescape(text)
+    text = text.replace("`", "").replace("*", "")
+    text = re.sub(r"(?<!\w)(_{1,3})(?=\S)(.+?)(?<=\S)\1(?!\w)", r"\2", text)
+    return "".join(
+        ch for ch in text.lower()
+        if ch in " -" or unicodedata.category(ch)[0] in "LMN" or unicodedata.category(ch) == "Pc"
+    ).replace(" ", "-")
+
+
+def github_heading_slugs(md_text: str) -> set:
+    """GitHub-style heading anchors (frontmatter-safe, CommonMark fences, ATX/Setext/BQ, HTML id/name)."""
+    slugs, counts = set(), {}
+
+    def _register(slug: str) -> None:
+        if not slug:
+            return
+        if slug not in slugs:
+            slugs.add(slug)
+            counts[slug] = 1
+            return
+        n = counts.get(slug, 1)
+        cand = f"{slug}-{n}"
+        while cand in slugs:
+            n += 1
+            cand = f"{slug}-{n}"
+        counts[slug] = n + 1
+        slugs.add(cand)
+
+    lines = md_text.splitlines()
+    start_idx = 0
+    if lines and lines[0].strip() == "---":
+        for i in range(1, len(lines)):
+            if lines[i].strip() in ("---", "..."):
+                start_idx = i + 1
+                break
+
+    fence = ""
+    prev_bq = None
+    prev_text = None
+    for line in lines[start_idx:]:
+        m_fence = re.match(r"^ {0,3}(`{3,}|~{3,})(.*)$", line)
+        if m_fence:
+            tok, info = m_fence.group(1), m_fence.group(2)
+            if not fence:
+                if not (tok[0] == "`" and "`" in info):
+                    fence = tok
+                    prev_bq = prev_text = None
+                    continue
+            elif tok[0] == fence[0] and len(tok) >= len(fence) and not info.strip():
+                fence = ""
+                prev_bq = prev_text = None
+                continue
+        if fence:
+            continue
+        if line.startswith("    ") or line.startswith("\t"):
+            prev_bq = prev_text = None
+            continue
+        for id_val, name_val in HTML_ANCHOR_RE.findall(line):
+            anchor = (id_val or name_val).strip().lower()
+            if anchor:
+                slugs.add(anchor)
+                if anchor.startswith("user-content-"):
+                    slugs.add(anchor[len("user-content-"):])
+        m_head = MD_HEADING_RE.match(line)
+        if m_head:
+            _register(_slugify_heading(m_head.group(1)))
+            prev_bq = prev_text = None
+            continue
+        m_setext = SETEXT_RE.match(line)
+        if m_setext and prev_text is not None and m_setext.group(1).count(">") == prev_bq:
+            _register(_slugify_heading(prev_text))
+            prev_bq = prev_text = None
+            continue
+        m_bq = BQ_PREFIX_RE.match(line)
+        bq_depth = m_bq.group(1).count(">") if m_bq else 0
+        body = m_bq.group(2) if m_bq else line
+        if body.strip() and not body.startswith("    ") and not NON_SETEXT_PREV_RE.match(body.lstrip()):
+            prev_bq, prev_text = bq_depth, body.strip()
+        else:
+            prev_bq = prev_text = None
+    return slugs
 
 
 def sha256_bytes(path: Path) -> str:
@@ -479,6 +579,22 @@ def audit_workspace(args) -> int:
                 label, raw_target = m.group(1), m.group(2).strip()
                 raw_token = raw_target.split()[0] if raw_target else ""
                 target_url = raw_token.strip("<>")
+                # Advisory GitHub-style heading-anchor check (intra-file `#x` and relative `file.md#x`)
+                if "#" in target_url and not target_url.startswith(("http://", "https://", "file://", "mailto:")):
+                    path_part, _, frag = target_url.partition("#")
+                    frag = unquote(frag).strip()
+                    path_part = unquote(path_part.split("?")[0].strip())
+                    anchor_doc = doc if not path_part else (doc.resolve().parent / path_part)
+                    if frag and not LINE_ANCHOR_RE.match(frag) and anchor_doc.suffix.lower() == ".md":
+                        try:
+                            anchor_text = anchor_doc.read_text(encoding="utf-8", errors="replace")
+                        except OSError:
+                            anchor_text = None
+                        if anchor_text is not None and frag.lower() not in github_heading_slugs(anchor_text):
+                            warnings.append(
+                                f"[{rel_doc}] Heading anchor not found (advisory, GitHub-style slug): "
+                                f"`[{label}]({target_url})`"
+                            )
                 if not target_url or target_url.startswith(
                     (
                         "http://",
@@ -609,33 +725,51 @@ def audit_workspace(args) -> int:
                 f"Mirror content drift detected: `{rel_src}` ({src_hash[:8]}) != `{rel_dst}` ({dst_hash[:8]})"
             )
 
-    # 5. Optional Delegation to Repo-Local scripts/audit_docs.py
+    # 5. Opt-In Delegation to Repo-Local scripts/audit_docs.py (R-14: never auto-execute untrusted repo scripts)
     local_auditor = ws_root / "scripts" / "audit_docs.py"
     if local_auditor.is_file() and local_auditor.resolve() != Path(__file__).resolve():
-        proc = subprocess.run(
-            [sys.executable, str(local_auditor), str(ws_root)],
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            check=False,
-        )
-        if proc.returncode == 2 and "unrecognized arguments" in (proc.stderr or ""):
-            proc = subprocess.run(
-                [sys.executable, str(local_auditor)],
-                cwd=str(ws_root),
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                text=True,
-                encoding="utf-8",
-                errors="replace",
-                check=False,
+        if not getattr(args, "run_repo_audit", False):
+            warnings.append(
+                "Skipped repo-local `scripts/audit_docs.py` by default "
+                "(pass `--run-repo-audit` to execute trusted repo-local auditor)."
             )
-        if proc.returncode == 0:
-            passes.append("Repo-local `scripts/audit_docs.py` passed (exit code 0).")
+        elif os.environ.get("XSYNC_DELEGATED") == "1":
+            passes.append(
+                "Skipped repo-local `scripts/audit_docs.py` (`XSYNC_DELEGATED=1` recursion guard active)."
+            )
         else:
-            errors.append(f"Repo-local `scripts/audit_docs.py` failed:\n{proc.stdout}\n{proc.stderr}")
+            delegated_env = {**os.environ, "XSYNC_DELEGATED": "1"}
+            try:
+                proc = subprocess.run(
+                    [sys.executable, "-B", str(local_auditor), str(ws_root)],
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE,
+                    text=True,
+                    encoding="utf-8",
+                    errors="replace",
+                    env=delegated_env,
+                    timeout=60,
+                    check=False,
+                )
+                if proc.returncode == 2 and "unrecognized arguments" in (proc.stderr or ""):
+                    proc = subprocess.run(
+                        [sys.executable, "-B", str(local_auditor)],
+                        cwd=str(ws_root),
+                        stdout=subprocess.PIPE,
+                        stderr=subprocess.PIPE,
+                        text=True,
+                        encoding="utf-8",
+                        errors="replace",
+                        env=delegated_env,
+                        timeout=60,
+                        check=False,
+                    )
+                if proc.returncode == 0:
+                    passes.append("Repo-local `scripts/audit_docs.py` passed (exit code 0).")
+                else:
+                    errors.append(f"Repo-local `scripts/audit_docs.py` failed:\n{proc.stdout}\n{proc.stderr}")
+            except subprocess.TimeoutExpired:
+                errors.append("Repo-local `scripts/audit_docs.py` timed out after 60s.")
 
     print("=" * 70)
     print("XSYNC WORKSPACE DOCUMENTATION AUDIT SCORECARD")
@@ -693,6 +827,12 @@ def main():
         "--federated",
         action="store_true",
         help="Enable 3-Signal Bounded Up-Tree & Cross-Repo Mirror Federation across sibling repos and global skills",
+    )
+    parser.add_argument(
+        "--run-repo-audit",
+        action="store_true",
+        default=False,
+        help="Opt in to execute repo-local scripts/audit_docs.py (timeout 60s, guarded by XSYNC_DELEGATED=1)",
     )
     args = parser.parse_args()
     sys.exit(audit_workspace(args))

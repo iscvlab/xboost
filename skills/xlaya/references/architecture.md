@@ -30,14 +30,14 @@
     - `e4b_sniper_distilled`: `T = 1.67`, `b = -0.795`, `conformal_q_hat = 0.5885` (`K=3` slots, `≤ 800` tok precision-first).
     - Stage B promoted `31b_deep`: `T = 1.2`, `b = -0.5435`, `conformal_q_hat = 0.575` (`K=8` slots = `3` frozen sniper anchors + `5` conditional residual halo slots, `≤ 4,096` tok).
   - **2-Stage Causal Monotonic Tool-Schema Gate (`triage_tool_call`)**: Pure Python stdlib with zero `torch` or `numpy` dependency (`"torch" not in sys.modules`, `ΔRSS ≤ 25 MB`, `~4 ms` warm query).
-- **Hybrid Lexical Fusion**: Combines BM25 + exact code-identifier/CLI-flag matching + Thai character 3-gram overlap (`--lexical-prefilter` candidate pruning and zero-dependency `pure-python-fallback`).
+- **Hybrid Lexical Fusion**: Combines BM25 + exact code-identifier/CLI-flag matching + Thai character 3-gram overlap (`--lexical-prefilter` candidate pruning and zero-dependency `lexical_fallback` / `xlaya-nano-sieve`).
 
 ### Stage 1: `laya 0.4.31+` Encoder & Calibrated Ensemble (System 1)
 - **Checkpoints & Weighted Ensemble**: `convaiinnovations/laya` (`en`, `subfolder="typed-decisions"`, `subfolder="multilingual"`) and calibrated `lang="ensemble"` (`0.45 × P_en + 0.55 × P_typed`) running with `sort_by_length=True` dynamic batching (`output_tokens: 0`).
 - **Inter-Model Disagreement Gate**: Computes `disagreement = max_k |P_en(k) − P_typed(k)|` and flags `disagreement ≥ 0.15` for Stage 2 escalation.
 - **Head-Language Guard**: Evaluates `laya.is_english()` on both the state chunk and shared head (`query`, `ssot`, `labels`, `questions`); if the head contains any non-English script, `100%` of chunks route to `multilingual`.
 - **3-Question Joint NLI Contradiction Triad**: Computes `P_eff = P(is_relevant) × P(contradicts_ssot) × (1 − P(is_consistent))` in one forward pass. Requires Stage 1 encoder (`--profile auto|edge|workstation|max`; `nano` sets `stage0_only=True` and disables NLI).
-- **`--thorough` Full-Document Scan & 4-Facet Rubric**: Scores `specificity`, `completeness`, `consistency`, `actionability` across presets (`default|architecture|code_audit|doc_sync|research`), aggregates sliding-window `file_summaries` (`mean_score`, `min_score`, `weakest_section`, `contradiction_hotspots`, `facet_breakdown`), and auto-escalates top/uncertain candidates to Stage 2 (`views=3`) when `vegaml` is installed.
+- **`--thorough` Full-Document Scan & 4-Facet Rubric**: Raises `max_chunks=4096`, sets `lexical_prefilter=0`, scores `specificity`, `completeness`, `consistency`, `actionability` across presets (`default|architecture|code_audit|doc_sync|research`), aggregates sliding-window `file_summaries` (`mean_score`, `min_score`, `weakest_section`, `contradiction_hotspots`, `facet_breakdown`), and defaults `top_k=20` on non-`classify` modes (`--top-k 0` returns all chunks). Stage 2 escalation requires explicit `vega=True` / `--vega` (`views=3` auto-triggers on `max + vega`).
 - **Tournament Elimination (`> 20` Choice Labels)**: Uses `laya.predict_tournament(..., group_size=16)` (never `embed_fn_from_agent`, which collapses accuracy above 20 labels).
 
 ### Stage 2: `--vega` Conformal Verifier, Multi-View Debiasing & Persistent `TTTHead` Policy (System 1.5)

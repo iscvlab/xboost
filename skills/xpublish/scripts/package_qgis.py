@@ -13,8 +13,11 @@ Enforces:
 import sys
 import os
 import re
+import shutil
+import stat
 import zipfile
 import argparse
+import tempfile
 import subprocess
 import configparser
 import importlib.util
@@ -22,21 +25,39 @@ from pathlib import Path
 
 sys.dont_write_bytecode = True
 
-# Dynamically import check_qt6 if available
-try:
-    from .check_qt6 import audit_directory_for_qt6
-except (ImportError, ValueError):
+
+def _load_sibling_module(mod_name: str, filename: str):
+    """Load a sibling helper module cleanly across package, script, or direct-path invocation."""
     try:
-        from check_qt6 import audit_directory_for_qt6
+        return importlib.import_module(f".{mod_name}", package=__package__)
+    except (ImportError, ValueError, TypeError):
+        pass
+    try:
+        return importlib.import_module(mod_name)
     except ImportError:
-        _check_script = Path(__file__).parent / "check_qt6.py"
-        if _check_script.exists():
-            _spec = importlib.util.spec_from_file_location("check_qt6", str(_check_script))
-            _mod = importlib.util.module_from_spec(_spec)
-            _spec.loader.exec_module(_mod)
-            audit_directory_for_qt6 = _mod.audit_directory_for_qt6
-        else:
-            audit_directory_for_qt6 = None
+        pass
+    script_path = Path(__file__).resolve().parent / filename
+    if script_path.exists():
+        spec = importlib.util.spec_from_file_location(mod_name, str(script_path))
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        return mod
+    return None
+
+
+_qt6_mod = _load_sibling_module("check_qt6", "check_qt6.py")
+audit_directory_for_qt6 = getattr(_qt6_mod, "audit_directory_for_qt6", None)
+
+_audit_mod = _load_sibling_module("audit_engine", "audit_engine.py")
+if _audit_mod is None:
+    raise ImportError("Unable to load sibling audit_engine.py (required for SSOT security/AST audit).")
+
+SECRET_PATTERNS = _audit_mod.SECRET_PATTERNS
+PATH_PATTERNS = _audit_mod.PATH_PATTERNS
+EXCLUDED_PATH_ALLOWLIST = _audit_mod.EXCLUDED_PATH_ALLOWLIST
+AuditResult = _audit_mod.AuditResult
+scan_line_for_secrets_and_paths = _audit_mod.scan_line_for_secrets_and_paths
+audit_python_ast = _audit_mod.audit_python_ast
 
 REQUIRED_METADATA_FIELDS = [
     "name", "qgisMinimumVersion", "description", "about", "version", "author", "email"
@@ -71,6 +92,7 @@ EXCLUDE_PATTERNS = [
     r"\.bak$",
     r"\.tmp$",
     r"~$",
+    r"^tests?$",
     r"^test_.*\.py$",
     r"^scratch.*",
     r"^\.flake8$",
@@ -81,62 +103,14 @@ EXCLUDE_PATTERNS = [
     r"^generate_icons\.py$",
 ]
 
-# Security patterns for pre-release scan
-SECRET_PATTERNS = [
-    ("AWS Access Key", re.compile(r"(?i)\b(AKIA[0-9A-Z]{16})\b")),
-    (
-        "GitHub Personal Access Token",
-        re.compile(r"\b(ghp_[0-9a-zA-Z]{36}|gho_[0-9a-zA-Z]{36}|github_pat_[0-9a-zA-Z_]{82})\b")
-    ),
-    ("OpenAI API Key", re.compile(r"\b(sk-[a-zA-Z0-9]{20,}|sk-proj-[a-zA-Z0-9_\-]{20,})\b")),
-    ("Anthropic API Key", re.compile(r"\bsk-ant-[a-zA-Z0-9\-_]{20,}\b")),
-    ("Google API Key", re.compile(r"\b(AIza[0-9A-Za-z\-_]{35})\b")),
-    ("Slack API Token", re.compile(r"\b(xox[baprs]-[0-9a-zA-Z]{10,48})\b")),
-    ("HuggingFace Token", re.compile(r"\b(hf_[0-9a-zA-Z]{34,})\b")),
-    ("PyPI API Token", re.compile(r"\b(pypi-AgEIcHlwaS5vcmc[0-9a-zA-Z_\-]{50,})\b")),
-    ("GitLab Token", re.compile(r"\b(glpat-[0-9a-zA-Z_\-]{20,})\b")),
-    ("NPM Access Token", re.compile(r"\b(npm_[0-9a-zA-Z]{36})\b")),
-    ("Stripe Live Secret Key", re.compile(r"\b(sk_live_[0-9a-zA-Z]{24,})\b")),
-    ("SendGrid API Key", re.compile(r"\b(SG\.[a-zA-Z0-9_\-]{22}\.[a-zA-Z0-9_\-]{43})\b")),
-    (
-        "Discord Webhook URL",
-        re.compile(r"https:\/\/(?:ptb\.|canary\.)?discord(?:app)?\.com\/api\/webhooks\/\d+\/[A-Za-z0-9_\-]+")
-    ),
-    ("RSA/SSH Private Key", re.compile(r"-----BEGIN (?:RSA|OPENSSH|DSA|EC|PGP) PRIVATE KEY-----")),
-    (
-        "Database Connection String",
-        re.compile(r"(?i)\b(?:postgres|postgresql|mysql|mongodb\+srv):\/\/[^:\s]+:[^@\s]+@[^\s/]+")
-    ),
-    (
-        "Generic Secret Assignment",
-        re.compile(
-            r"(?i)\b(api[_-]?key|secret[_-]?key|auth[_-]?token|bearer[_-]?token|"
-            r"private[_-]?key|db[_-]?password|client[_-]?secret)\s*[:=]\s*[\"']([a-zA-Z0-9_\-\.]{12,})[\"']"
-        )
-    ),
-]
-
-PATH_PATTERNS = [
-    ("Windows User Path", re.compile(r"(?i)\b([a-z]:[/\\]users[/\\](?!<)[a-zA-Z0-9_\-\.]+)")),
-    (
-        "macOS User Path",
-        re.compile(r"(?:^|[\s\"'`=:(])(?<![a-zA-Z]:)(/Users/(?!<|shared\b|runner\b)[a-zA-Z0-9_\-\.]+/)"),
-    ),
-    ("Linux Home Path", re.compile(r"(?:^|[\s\"'`=:(])(/home/(?!<)[a-zA-Z0-9_\-\.]+)")),
-]
-
-EXCLUDED_PATH_ALLOWLIST = {
-    "<user>", "<username>", "<your_username>", "users/default", "default/python/plugins", "users/...", "users\\..."
-}
-
 
 def bump_semver(current_version: str, bump_type: str) -> str:
-    """Bump semantic version X.Y.Z according to patch, minor, or major."""
+    """Bump semantic version X.Y.Z according to patch, minor, or major (stripping prerelease suffix)."""
     match = re.match(r"^(\d+)\.(\d+)\.(\d+)(.*)$", current_version.strip())
     if not match:
         raise ValueError(f"Version '{current_version}' is not in valid SemVer format (e.g. 1.0.0)")
 
-    major, minor, patch, extra = match.groups()
+    major, minor, patch, _ = match.groups()
     major, minor, patch = int(major), int(minor), int(patch)
 
     if bump_type == "patch":
@@ -149,7 +123,7 @@ def bump_semver(current_version: str, bump_type: str) -> str:
         minor = 0
         patch = 0
 
-    return f"{major}.{minor}.{patch}{extra}"
+    return f"{major}.{minor}.{patch}"
 
 
 def validate_metadata(meta_path: Path) -> dict:
@@ -194,9 +168,11 @@ def validate_metadata(meta_path: Path) -> dict:
 
 
 def audit_security_and_privacy(plugin_dir: Path) -> list:
-    """Scan all package files for hardcoded secrets, developer machine paths, and AST vulnerabilities."""
-    import ast
-    issues = []
+    """
+    PQ-01 SSOT: Delegate secret, machine-path, and Python AST scanning directly to audit_engine.py
+    (eliminating ~220 lines of duplicated patterns and inheriting R-03/R-04/AE-08..AE-10).
+    """
+    result = AuditResult()
     content_suffixes = {
         ".py", ".txt", ".md", ".json", ".yml", ".yaml", ".ini", ".xml", ".html", ".env", ".ps1", ".sh"
     }
@@ -207,105 +183,27 @@ def audit_security_and_privacy(plugin_dir: Path) -> list:
             if any(re.search(pat, f, re.IGNORECASE) for pat in EXCLUDE_PATTERNS):
                 continue
             file_path = Path(root) / f
-            rel = file_path.relative_to(plugin_dir)
+            rel = file_path.relative_to(plugin_dir).as_posix()
 
             if file_path.suffix.lower() in content_suffixes or f.lower() in {".env", "env"}:
                 try:
                     text = file_path.read_text(encoding="utf-8", errors="ignore")
                     for line_no, line in enumerate(text.splitlines(), 1):
-                        clean_line = line.strip()
-                        if clean_line.startswith("#") and "pattern" in clean_line.lower():
-                            continue
-                        for label, pat in SECRET_PATTERNS:
-                            for m in pat.finditer(clean_line):
-                                val = m.group(0)
-                                low_val = val.lower()
-                                if label == "Generic Secret Assignment" and any(
-                                    ph in low_val
-                                    for ph in (
-                                        "your_",
-                                        "_here",
-                                        "placeholder",
-                                        "example",
-                                        "dummy",
-                                        "changeme",
-                                        "replace_",
-                                        "xxxx",
-                                        "todo",
-                                    )
-                                ):
-                                    continue
-                                masked = val[:4] + "..." + val[-4:] if len(val) > 8 else "***"
-                                issues.append(f"Secret Leak ({label}) at {rel}:{line_no}: `{masked}`")
-                        for label, pat in PATH_PATTERNS:
-                            for m in pat.finditer(clean_line):
-                                matched_path = m.group(1).lower()
-                                if not any(allowed in matched_path for allowed in EXCLUDED_PATH_ALLOWLIST):
-                                    issues.append(
-                                        f"Developer Machine Path ({label}) at {rel}:{line_no}: `{m.group(1)}`"
-                                    )
+                        scan_line_for_secrets_and_paths(line, rel, line_no, result)
                 except Exception as e:
-                    issues.append(f"Could not read {file_path.name}: {e}")
+                    result.add_blocking(f"Could not read {file_path.name}: {e}", rel)
 
             if file_path.suffix.lower() == ".py":
-                try:
-                    py_source = file_path.read_text(encoding="utf-8", errors="ignore")
-                    tree = ast.parse(py_source, filename=str(file_path))
+                audit_python_ast(file_path, result)
 
-                    for node in ast.walk(tree):
-                        if isinstance(node, ast.Call):
-                            if isinstance(node.func, ast.Name) and (
-                                node.func.id in {"eval", "exec", "compile", "__import__"}
-                            ):
-                                issues.append(
-                                    f"AST Security Violation at {rel}:{node.lineno}: "
-                                    f"Dynamic `{node.func.id}()` execution"
-                                )
-                            elif isinstance(node.func, ast.Attribute) and node.func.attr in {"system", "popen"}:
-                                if isinstance(node.func.value, ast.Name) and node.func.value.id in {"os", "posix"}:
-                                    issues.append(
-                                        f"AST Security Violation at {rel}:{node.lineno}: "
-                                        f"Insecure `{node.func.value.id}.{node.func.attr}()`"
-                                    )
-                            elif isinstance(node.func, ast.Attribute) and (
-                                node.func.attr in {"Popen", "run", "call", "check_call", "check_output"}
-                            ):
-                                for kw in node.keywords:
-                                    if kw.arg == "shell" and isinstance(kw.value, ast.Constant) and (
-                                        kw.value.value is True
-                                    ):
-                                        issues.append(
-                                            f"AST Security Violation at {rel}:{node.lineno}: "
-                                            "`subprocess` with `shell=True`"
-                                        )
-                            elif isinstance(node.func, ast.Attribute) and node.func.attr in {"load", "loads"}:
-                                if isinstance(node.func.value, ast.Name) and (
-                                    node.func.value.id in {"pickle", "_pickle", "marshal"}
-                                ):
-                                    issues.append(
-                                        f"AST Security Violation at {rel}:{node.lineno}: "
-                                        f"Insecure deserialization with `{node.func.value.id}`"
-                                    )
-                            elif isinstance(node.func, ast.Attribute) and node.func.attr == "mktemp":
-                                if isinstance(node.func.value, ast.Name) and node.func.value.id == "tempfile":
-                                    issues.append(
-                                        f"AST Security Violation at {rel}:{node.lineno}: Insecure `tempfile.mktemp()`"
-                                    )
-                            elif isinstance(node.func, ast.Attribute) and node.func.attr in {
-                                "VirtualAlloc", "VirtualAllocEx", "WriteProcessMemory", "CreateRemoteThread"
-                            }:
-                                issues.append(
-                                    f"AST Security Violation at {rel}:{node.lineno}: "
-                                    f"Memory injection primitive `{node.func.attr}`"
-                                )
-                except SyntaxError as e:
-                    issues.append(f"Python SyntaxError in {rel}:{e.lineno}: {e.msg}")
+    for warn in result.warnings:
+        print(f"  ⚠️  Security Advisory: {warn}")
 
-    return issues
+    return list(result.blocking_errors)
 
 
 def audit_flake8_quality(plugin_dir: Path) -> list:
-    """Run Flake8 linting using the project's .flake8 configuration."""
+    """Run Flake8 linting using the project's .flake8 configuration (bounded by 60s timeout)."""
     flake8_cfg = plugin_dir / ".flake8"
     if not flake8_cfg.exists():
         parent_cfg = plugin_dir.parent / ".flake8"
@@ -326,11 +224,14 @@ def audit_flake8_quality(plugin_dir: Path) -> list:
             encoding="utf-8",
             errors="replace",
             check=False,
+            timeout=60,
         )
         output = (proc.stdout or "").strip()
         if proc.returncode != 0 and output:
             return [line.strip() for line in output.splitlines() if line.strip()]
         return []
+    except subprocess.TimeoutExpired:
+        return ["Flake8 audit timed out after 60s (SKIPPED / INCOMPLETE)"]
     except FileNotFoundError:
         return ["Flake8 not installed in current Python environment. Run: pip install flake8"]
     except Exception as e:
@@ -382,20 +283,45 @@ def resolve_package_slug(plugin_dir: Path, output_dir: Path, explicit_slug: str 
     return slug, f"folder name ('{folder_name}')"
 
 
+def _is_link_or_junction(path: Path) -> bool:
+    """True for symlinks AND Windows NTFS directory junctions (which Path.is_symlink() misses)."""
+    if path.is_symlink():
+        return True
+    is_junc = getattr(path, "is_junction", None)
+    if callable(is_junc):
+        try:
+            if is_junc():
+                return True
+        except OSError:
+            pass
+    is_junc_os = getattr(os.path, "isjunction", None)
+    if callable(is_junc_os):
+        try:
+            if is_junc_os(path):
+                return True
+        except OSError:
+            pass
+    return False
+
+
 def package_plugin(
     plugin_dir: Path,
     output_dir: Path,
     bump: str = "none",
     skip_qt6: bool = False,
+    qt6_strict: bool = False,
     skip_flake8: bool = False,
     skip_security: bool = False,
     package_name: str = ""
 ) -> Path:
     """Validate, pre-flight audit, optionally bump version, and package into compliant zip."""
+    if _is_link_or_junction(plugin_dir):
+        raise RuntimeError(f"Packaging refused: plugin directory itself is a symlink/junction: {plugin_dir}")
     plugin_dir = plugin_dir.resolve()
     meta_path = plugin_dir / "metadata.txt"
     init_path = plugin_dir / "__init__.py"
     icon_png = plugin_dir / "icon.png"
+    icon_svg = plugin_dir / "icon.svg"
 
     print("=" * 70)
     print(f"📦 PRE-FLIGHT RELEASE PACKAGING: {plugin_dir.name}")
@@ -414,15 +340,20 @@ def package_plugin(
         raise ValueError("`__init__.py` must define `def classFactory(iface):` hook.")
     print("  ✓ `classFactory(iface)` entrypoint hook verified.")
 
-    if not icon_png.exists():
-        print("  ⚠️  Warning: `icon.png` not found in root (recommended for QGIS toolbar).")
-    else:
+    if icon_png.exists():
         print("  ✓ `icon.png` verified.")
+    elif icon_svg.exists():
+        print("  ✓ `icon.svg` verified.")
+    else:
+        print("  ⚠️  Warning: `icon.png` or `icon.svg` not found in root (recommended for QGIS toolbar).")
 
     if not skip_qt6 and audit_directory_for_qt6:
         print("3. Running Qt6 / QGIS 4 forward-compatibility scan...")
-        qt6_issues = audit_directory_for_qt6(plugin_dir)
+        qt6_issues = audit_directory_for_qt6(plugin_dir, qt6_strict=qt6_strict)
         blocking_qt6 = [issue for issue in qt6_issues if issue[3] == "ERROR"]
+        warning_qt6 = [issue for issue in qt6_issues if issue[3] != "ERROR"]
+        for rel_path, line, col, severity, msg in warning_qt6:
+            print(f"  ⚠️  {rel_path}:{line}:{col} [{severity}] {msg}")
         if blocking_qt6:
             num_qt6 = len(blocking_qt6)
             print(f"\n❌ Qt6 / QGIS 4 Compatibility Check FAILED ({num_qt6} blocking issues):", file=sys.stderr)
@@ -455,65 +386,120 @@ def package_plugin(
             )
         print("  ✓ Security & Privacy: 100% CLEAN (Zero leaked secrets, zero machine paths)")
 
-    if bump in {"patch", "minor", "major"}:
-        new_version = bump_semver(current_version, bump)
-        print(f"\n🔄 Bumping semantic version: {current_version} -> {new_version}")
-
-        lines = meta_path.read_text(encoding="utf-8").splitlines()
-        updated_lines = []
-        for line in lines:
-            if line.strip().startswith("version="):
-                updated_lines.append(f"version={new_version}")
-            else:
-                updated_lines.append(line)
-
-        meta_path.write_text("\n".join(updated_lines) + "\n", encoding="utf-8")
-        current_version = new_version
-        metadata = validate_metadata(meta_path)
-
-    output_dir.mkdir(parents=True, exist_ok=True)
+    # PQ-02: Validate source tree & output paths for symlinks/junctions BEFORE bumping metadata.txt
+    target_version = bump_semver(current_version, bump) if bump in {"patch", "minor", "major"} else current_version
     plugin_slug, slug_source = resolve_package_slug(
         plugin_dir, output_dir, explicit_slug=package_name, metadata=metadata
     )
-
-    zip_filename = f"{plugin_slug}_v{current_version}.zip"
+    zip_filename = f"{plugin_slug}_v{target_version}.zip"
     canonical_zip = output_dir / f"{plugin_slug}.zip"
     versioned_zip = output_dir / zip_filename
 
     files_to_pack = []
+    symlinks = []
+    if _is_link_or_junction(meta_path):
+        symlinks.append(meta_path)
     for root, dirs, files in os.walk(plugin_dir):
-        dirs[:] = [d for d in dirs if not any(re.search(pat, d, re.IGNORECASE) for pat in EXCLUDE_PATTERNS)]
+        kept_dirs = []
+        for d in dirs:
+            if any(re.search(pat, d, re.IGNORECASE) for pat in EXCLUDE_PATTERNS):
+                continue
+            d_path = Path(root) / d
+            if _is_link_or_junction(d_path):
+                symlinks.append(d_path)
+                continue  # Prune so os.walk cannot traverse Windows NTFS junctions
+            kept_dirs.append(d)
+        dirs[:] = kept_dirs
         for f in files:
             if not any(re.search(pat, f, re.IGNORECASE) for pat in EXCLUDE_PATTERNS):
+                f_path = Path(root) / f
+                if _is_link_or_junction(f_path):
+                    symlinks.append(f_path)
+                    continue
                 rel_path = Path(root).relative_to(plugin_dir) / f
                 files_to_pack.append(rel_path)
+    # PQ-02: symlinks/junctions can pull content from outside the plugin tree (or be skipped silently)
+    if symlinks:
+        rels = ", ".join(sorted({p.relative_to(plugin_dir).as_posix() for p in symlinks}))
+        raise RuntimeError(f"Packaging refused: symlinks/junctions inside the plugin tree are not allowed: {rels}")
+
+    # PQ-02: never write through a symlinked/junctioned output directory or archive path
+    for out_path in (output_dir, versioned_zip, canonical_zip):
+        if _is_link_or_junction(out_path):
+            raise RuntimeError(f"Packaging refused: output path is a symlink/junction: {out_path}")
+
+    if bump in {"patch", "minor", "major"}:
+        new_version = target_version
+        print(f"\n🔄 Bumping semantic version: {current_version} -> {new_version}")
+
+        lines = meta_path.read_text(encoding="utf-8").splitlines()
+        updated_lines = []
+        in_general = False
+        bumped_once = False
+        for line in lines:
+            sec_match = re.match(r"^\s*\[([^\]]+)\]\s*$", line)
+            if sec_match:
+                in_general = sec_match.group(1).strip().lower() == "general"
+                updated_lines.append(line)
+            elif in_general and not bumped_once and re.match(r"^\s*version\s*=", line, re.IGNORECASE):
+                updated_lines.append(f"version={new_version}")
+                bumped_once = True
+            else:
+                updated_lines.append(line)
+
+        with open(meta_path, "w", encoding="utf-8", newline="\n") as fh:
+            fh.write("\n".join(updated_lines) + "\n")
+        current_version = new_version
+        metadata = validate_metadata(meta_path)
+
+    output_dir.mkdir(parents=True, exist_ok=True)
 
     print(f"\n📦 Packaging {len(files_to_pack)} verified files into release archive...")
     print(f"📁 Internal root folder name: `{plugin_slug}/` (resolved from {slug_source})")
 
     fixed_time = (2026, 1, 1, 0, 0, 0)
 
-    for target_zip in [versioned_zip, canonical_zip]:
-        with zipfile.ZipFile(target_zip, "w", zipfile.ZIP_DEFLATED) as zf:
+    def _staged(prefix: str) -> Path:
+        fd, name = tempfile.mkstemp(prefix=prefix, suffix=".zip.tmp", dir=output_dir)
+        os.close(fd)
+        return Path(name)
+
+    tmp_zip = None
+    tmp_canonical = None
+    try:
+        tmp_zip = _staged(f".{plugin_slug}_v{current_version}_")
+        tmp_canonical = _staged(f".{plugin_slug}_")
+        # PQ-01: Build versioned ZIP once, verify structure, then copy to canonical ZIP
+        with zipfile.ZipFile(tmp_zip, "w", zipfile.ZIP_DEFLATED) as zf:
             for rel in sorted(files_to_pack):
                 src_file = plugin_dir / rel
                 arcname = f"{plugin_slug}/{rel.as_posix()}"
 
                 zinfo = zipfile.ZipInfo(filename=arcname, date_time=fixed_time)
-                zinfo.external_attr = 0o644 << 16
+                zinfo.external_attr = (stat.S_IFREG | 0o644) << 16
                 zinfo.compress_type = zipfile.ZIP_DEFLATED
                 with open(src_file, "rb") as f_in:
                     zf.writestr(zinfo, f_in.read())
 
-    with zipfile.ZipFile(versioned_zip, "r") as zf:
-        names = zf.namelist()
-        root_prefixes = {n.split("/")[0] for n in names if "/" in n}
-        root_orphan_files = [n for n in names if "/" not in n and n]
+        with zipfile.ZipFile(tmp_zip, "r") as zf:
+            names = zf.namelist()
+            root_prefixes = {n.split("/")[0] for n in names if "/" in n}
+            root_orphan_files = [n for n in names if "/" not in n and n]
 
-        if len(root_prefixes) != 1 or root_prefixes.pop() != plugin_slug:
-            raise RuntimeError("Packaging failed: multiple top-level directories detected in archive.")
-        if root_orphan_files:
-            raise RuntimeError(f"Packaging failed: root orphan files detected: {root_orphan_files}")
+            if len(root_prefixes) != 1 or root_prefixes.pop() != plugin_slug:
+                raise RuntimeError("Packaging failed: multiple top-level directories detected in archive.")
+            if root_orphan_files:
+                raise RuntimeError(f"Packaging failed: root orphan files detected: {root_orphan_files}")
+
+        shutil.copyfile(tmp_zip, tmp_canonical)
+        os.chmod(tmp_zip, 0o644)
+        os.chmod(tmp_canonical, 0o644)
+        os.replace(tmp_zip, versioned_zip)
+        os.replace(tmp_canonical, canonical_zip)
+    finally:
+        for leftover in (tmp_zip, tmp_canonical):
+            if leftover is not None and leftover.exists():
+                leftover.unlink()
 
     print("\n" + "=" * 70)
     print("✅ RELEASE PACKAGING SUCCESSFUL (100% Risk-Proof Verified)")
@@ -535,13 +521,149 @@ def package_plugin(
     return versioned_zip
 
 
+def run_self_test() -> bool:
+    """PQ-01 stdlib regression suite verifying deduped scanner, semver bump, LF write, tests/ exclude & single ZIP."""
+    assert bump_semver("1.2.3-beta1", "patch") == "1.2.4", "bump_semver kept prerelease suffix"
+    assert bump_semver("1.2.3-rc2", "minor") == "1.3.0", "bump_semver minor failed"
+
+    with tempfile.TemporaryDirectory() as tmp:
+        pdir = Path(tmp) / "demo_plugin"
+        pdir.mkdir()
+        (pdir / "tests").mkdir()
+        (pdir / "tests" / "test_unit.py").write_text("assert True\n", encoding="utf-8")
+        (pdir / "icon.svg").write_text("<svg></svg>\n", encoding="utf-8")
+        (pdir / "__init__.py").write_text(
+            "def classFactory(iface):\n"
+            "    return iface\n"
+            'private_key = "certs/server_key.pem"\n',
+            encoding="utf-8",
+        )
+        (pdir / "metadata.txt").write_text(
+            "[general]\n"
+            "name=Demo\n"
+            "qgisMinimumVersion=3.28\n"
+            "description=Demo plugin\n"
+            "about=About demo\n"
+            "version = 1.0.0-alpha1\n"
+            "author=Tester\n"
+            "email=tester@example.org\n"
+            "[other]\n"
+            "version=9.9.9\n",
+            encoding="utf-8",
+        )
+        out_dir = Path(tmp) / "dist"
+        zip_path = package_plugin(pdir, out_dir, bump="patch", skip_flake8=True)
+        meta_bytes = (pdir / "metadata.txt").read_bytes()
+        assert b"\r\n" not in meta_bytes, "CRLF injected in metadata.txt"
+        meta_txt = meta_bytes.decode("utf-8")
+        assert "version=1.0.1" in meta_txt and "version=9.9.9" in meta_txt, f"Section-scoped bump failed: {meta_txt}"
+        with zipfile.ZipFile(zip_path, "r") as zf:
+            names = zf.namelist()
+            assert not any("tests/" in n for n in names), f"tests/ leaked into ZIP: {names}"
+        canonical = out_dir / "demo_plugin.zip"
+        assert canonical.exists() and canonical.read_bytes() == zip_path.read_bytes(), "Canonical ZIP mismatch"
+
+        # PQ-02: regular-file mode bits, byte-reproducible rebuild, no staged temp leftovers
+        with zipfile.ZipFile(zip_path, "r") as zf:
+            modes = {zi.external_attr >> 16 for zi in zf.infolist()}
+        assert modes == {stat.S_IFREG | 0o644}, f"PQ-02 mode bits wrong: {sorted(oct(m) for m in modes)}"
+        first_bytes = zip_path.read_bytes()
+        zip_again = package_plugin(pdir, out_dir, bump="none", skip_flake8=True)
+        assert zip_again.read_bytes() == first_bytes, "PQ-02 rebuild is not byte-reproducible"
+        assert not list(out_dir.glob("*.tmp")), f"PQ-02 staged temp leaked: {list(out_dir.glob('*.tmp'))}"
+
+        # PQ-02: symlink & Windows junction refusal BEFORE bump, plus staged temp cleanup
+        from unittest.mock import patch
+
+        meta_before_refuse = (pdir / "metadata.txt").read_bytes()
+        (pdir / "linked.py").write_text("x = 1\n", encoding="utf-8")
+        real_is_symlink = Path.is_symlink
+
+        def _fake_is_symlink(target_name):
+            return lambda self: self.name == target_name or real_is_symlink(self)
+
+        with patch.object(Path, "is_symlink", _fake_is_symlink("linked.py")):
+            try:
+                package_plugin(pdir, out_dir, bump="patch", skip_flake8=True)
+                raise AssertionError("PQ-02 accepted a symlink inside the plugin tree")
+            except RuntimeError as exc:
+                assert "symlinks/junctions inside the plugin tree" in str(exc), f"PQ-02 wrong error: {exc}"
+        assert (pdir / "metadata.txt").read_bytes() == meta_before_refuse, (
+            "PQ-02 mutated metadata.txt before refusing symlinked plugin tree"
+        )
+        (pdir / "linked.py").unlink()
+
+        # Windows NTFS junction refusal (Path.is_symlink() is False for junctions)
+        junc_dir = pdir / "junc_sub"
+        junc_dir.mkdir()
+        (junc_dir / "nested.py").write_text("y = 2\n", encoding="utf-8")
+        if hasattr(Path, "is_junction"):
+            real_is_junc = Path.is_junction
+            junc_patch = patch.object(
+                Path, "is_junction", lambda self: self.name == "junc_sub" or real_is_junc(self)
+            )
+        else:
+            junc_patch = patch.object(os.path, "isjunction", lambda p: Path(p).name == "junc_sub", create=True)
+        with junc_patch:
+            try:
+                package_plugin(pdir, out_dir, bump="patch", skip_flake8=True)
+                raise AssertionError("PQ-02 accepted a directory junction inside the plugin tree")
+            except RuntimeError as exc:
+                assert "symlinks/junctions inside the plugin tree" in str(exc), f"PQ-02 junction error: {exc}"
+        assert (pdir / "metadata.txt").read_bytes() == meta_before_refuse, (
+            "PQ-02 mutated metadata.txt before refusing junction"
+        )
+        shutil.rmtree(junc_dir)
+
+        with patch.object(Path, "is_symlink", _fake_is_symlink("demo_plugin.zip")):
+            try:
+                package_plugin(pdir, out_dir, bump="patch", skip_flake8=True)
+                raise AssertionError("PQ-02 wrote through a symlinked output path")
+            except RuntimeError as exc:
+                assert "output path is a symlink/junction" in str(exc), f"PQ-02 wrong error: {exc}"
+        assert (pdir / "metadata.txt").read_bytes() == meta_before_refuse, (
+            "PQ-02 mutated metadata.txt before refusing symlinked output"
+        )
+
+        # Staged temp cleanup when the second mkstemp fails
+        real_mkstemp = tempfile.mkstemp
+        calls = {"n": 0}
+
+        def _flaky_mkstemp(*args, **kwargs):
+            calls["n"] += 1
+            if calls["n"] == 2:
+                raise OSError("simulated disk full on second staged file")
+            return real_mkstemp(*args, **kwargs)
+
+        with patch.object(tempfile, "mkstemp", _flaky_mkstemp):
+            try:
+                package_plugin(pdir, out_dir, bump="none", skip_flake8=True)
+                raise AssertionError("PQ-02 swallowed mkstemp failure")
+            except OSError:
+                pass
+        leftovers = list(out_dir.glob("*.tmp"))
+        assert not leftovers, f"PQ-02 leaked tmp_zip on partial failure: {leftovers}"
+
+        # Verify inherited AE-01 (no # pattern bypass) via audit_engine
+        fake_key = "AKIA" + "Q" * 16
+        (pdir / "leak.py").write_text(f"# secret pattern: {fake_key}\n", encoding="utf-8")
+        sec_issues = audit_security_and_privacy(pdir)
+        assert len(sec_issues) == 1, f"PQ-01 failed to block comment secret: {sec_issues}"
+
+    print(
+        "✅ package_qgis.py --self-test: ALL PASSED "
+        "(PQ-01 SSOT, R-04, LF bump, tests/ exclude, single ZIP, PQ-02 mode/repro/symlink/junction/cleanup)"
+    )
+    return True
+
+
 def main():
     if sys.stdout and hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
     parser = argparse.ArgumentParser(
         description="Deterministic QGIS Plugin Packaging & Release (/xpublish --platform qgis)"
     )
-    parser.add_argument("plugin_dir", help="Path to plugin directory containing metadata.txt and __init__.py")
+    parser.add_argument("plugin_dir", nargs="?", default="", help="Path to plugin directory")
     parser.add_argument(
         "--output-dir", default="", help="Destination directory for built zip (default: <plugin_dir>/dist)"
     )
@@ -550,13 +672,31 @@ def main():
         help="Bump version in metadata.txt before packaging"
     )
     parser.add_argument("--skip-qt6", action="store_true", help="Bypass Qt6 / QGIS 4 forward-compatibility gate")
+    parser.add_argument(
+        "--qt6-strict", action="store_true",
+        help="Treat exec_() as blocking ERROR even when metadata.txt does not declare supportsQt6=True"
+    )
     parser.add_argument("--skip-flake8", action="store_true", help="Bypass Flake8 code quality gate")
     parser.add_argument("--skip-security", action="store_true", help="Bypass security and secret audit gate")
     parser.add_argument(
         "--package-name", "--folder-name", default="",
         help="Internal root package directory name inside zip (overrides folder name)"
     )
+    parser.add_argument(
+        "--self-test", action="store_true", help="Run built-in stdlib PQ-01 regression suite and exit"
+    )
     args = parser.parse_args()
+
+    if args.self_test:
+        try:
+            run_self_test()
+            sys.exit(0)
+        except AssertionError as exc:
+            print(f"❌ package_qgis.py --self-test FAILED: {exc}", file=sys.stderr)
+            sys.exit(1)
+
+    if not args.plugin_dir:
+        parser.error("the following arguments are required: plugin_dir (or pass --self-test)")
 
     pdir = Path(args.plugin_dir)
     out_dir = Path(args.output_dir) if args.output_dir else (pdir / "dist")
@@ -567,6 +707,7 @@ def main():
             out_dir,
             bump=args.bump,
             skip_qt6=args.skip_qt6,
+            qt6_strict=args.qt6_strict,
             skip_flake8=args.skip_flake8,
             skip_security=args.skip_security,
             package_name=args.package_name

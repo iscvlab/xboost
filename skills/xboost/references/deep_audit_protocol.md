@@ -22,12 +22,12 @@ flowchart LR
    * **Axis 2 (`CRITERIA, REACHABILITY & SCALING`)**: Step-measure invariance, bidirectional counter-anchors, feasibility dominance, piece-wise reachability, and seam scaling order (`UL-03`, `UL-05`, `UL-06`).
    * **Axis 3 (`WIRING, CONSERVATION & STATE`)**: Partition/remainder conservation, peer-branch completeness, read-only representation decoupling, exception transparency, DAG write-before-read order, and atomic rollback (`UL-04`, `UL-07`, `UL-08`).
    * **Axis 4 (`HOT-PATH COMPLEXITY & RESOURCES`)**: Monotonic commutation, loop-invariant hoisting, `O(log N)`/`O(M)` indexing, lazy post-gate serialization, bounded FIFO/LRU eviction, and warmup/GC benchmark hygiene (`UL-08`).
-2. **Wave 2 — Blind Falsification (`Wave 2A`) → Serialized Main Checker (`Wave 2B`, `Maker ≠ Checker`)**:
+2. **Wave 2 — Refutation-First Blind Falsification (`Wave 2A`) → Serialized Main Checker (`Wave 2B`, `Maker ≠ Checker`)**:
    Zero "Draft-Only" exemption: deferring external dispatch (`"don't push/commit/post yet"`, `"draft a reply"`) never skips Wave 2 before Draft 1.
-   * **Wave 2A (Critic Shards, `C ≥ 1`)**: Run isolated, non-mutating **Ephemeral Runtime Probes** (`python -c`, `node -e`, `sqlite3`, direct callables; `0` build-lock contention) classifying every finding as **`[VERIFIED DEFECT]`** (`file:line` + delta) or **`[FALSE POSITIVE — PRUNED]`**.
-   * **Wave 2B (Serialized Main Checker)**: Runs global build/tests **once**, arbitrates cross-shard conflicts (**`Truth/Conservation UL-01..UL-07` strictly overrides `Performance UL-08`**), verifies `Spec == Plan == Code` parity, and emits a deduplicated Wave 2.5 queue.
+   * **Wave 2A (Refutation-First Critic Shards, `C ≥ 1` + Completeness Critic)**: Run isolated, non-mutating **Ephemeral Runtime Probes** (`python -c`, `node -e`, `sqlite3`, direct callables; `0` build-lock contention) actively attempting to refute claims and classifying every finding as **`[VERIFIED DEFECT]`** (`file:line` + counter-evidence delta), **`[UNVERIFIED]`** (stating the exact gap when a check cannot be proven), or **`[FALSE POSITIVE — PRUNED]`**. On broad multi-shard builds/audits, pair shard verifiers with a recommended **Completeness Critic** hunting cross-shard seams, omitted files, and gaps all Wave 1 shards missed.
+   * **Wave 2B (Serialized Main Checker — Delegated in Active `/swarm`)**: Runs global build/tests **once** (inside an active `/swarm`, delegated to `@verifier`/`@integrator`—Coordinator never runs global builds/tests inline), arbitrates cross-shard conflicts (**`Truth/Conservation UL-01..UL-07` strictly overrides `Performance UL-08`**), verifies `Spec == Plan == Code` parity, and emits a deduplicated Wave 2.5 queue.
 3. **Wave 2.5 — Coordinate-Wise Remediation & Cumulative Ratchet (`Pass_Set(t+1) ⊇ Pass_Set(t)`)**:
-   Patch and benchmark **one logical seam at a time** so fixes never mask regressions. Promote verified invariant/counterexample assertions into permanent regression tests (or `<artifactDir>/scratch/ratchet_invariants.py` + `xboost_state.md` / [`/xlearn`](../../xlearn/SKILL.md)) and delete disposable scratch scripts.
+   Patch and benchmark **one logical seam at a time** so fixes never mask regressions (`author fixes, verifier re-checks`; cap `author ↔ verifier` loops at `≤ 2–3` rounds per defect before escalating unresolved impasses to Coordinator/user with exact counter-evidence). Promote verified invariant/counterexample assertions into permanent regression tests (or `<artifactDir>/scratch/ratchet_invariants.py` + `xboost_state.md` / [`/xlearn`](../../xlearn/SKILL.md)) and delete disposable scratch scripts.
 
 ---
 
@@ -48,9 +48,9 @@ flowchart LR
 Execute the matching ephemeral probe in the project's native runtime during Wave 2:
 
 ### `UL-01` — Bracketed Support, Graph-Cut Isolation & Prefix Causality *(G3 × Axis 1)*
-* **Rule**: Interpolate only between opposing verified anchors (`x_left ≤ x ≤ x_right`); compute graph distances along valid edges `E` (never unconstrained norms across missing edges); enforce prefix causality (`F(x[:T_1])[:t] == F(x[:T_2])[:t]`, finite-lookback `W` sufficiency when windowed) and a strict `Train / Validation / Blind Holdout` split.
+* **Rule**: Interpolate only between opposing verified anchors (`x_left ≤ x ≤ x_right`); compute graph distances along valid edges `E` (never unconstrained norms across missing edges); enforce prefix causality (`F(x[:T_1])[:t] == F(x[:T_2])[:t]`, finite-lookback `W` sufficiency when windowed) and a strict `Train / Validation / Blind Holdout` split. When claiming blind generalization on a fixed holdout `H` (distinct from deterministic regression/conformance suites), track cumulative cross-round inspections `N_eval(H)`; if `N_eval(H) > 1` with intervening revisions, disclose `N_eval(H)` and downgrade `H` from `"blind holdout"` to `"reused benchmark"`.
 * **Flaws**: Single-sided extrapolation; straight-line shortcuts across graph barriers; joining sequences on period *open* instead of *completion* timestamps (`t_end_A ≤ t_end_B`); warm-seed leakage in cold benchmarks; holdout reuse.
-* **Probe**: Test `x_ext ∉ [x_left, x_right]` → assert `OUT_OF_BOUNDS` or prior clamp; sever edge `e` → assert routing stays in `E ∖ {e}`; mutate `x[t+1..T]` → assert `max(|F(x_mut)[0..t] - F(x)[0..t]|) == 0.0` (and `f(x)[k:] == f(x[k - W + 1:])[W - 1:]` when windowed with lookback `W`) with `0` holdout queries.
+* **Probe**: Test `x_ext ∉ [x_left, x_right]` → assert `OUT_OF_BOUNDS` or prior clamp; sever edge `e` → assert routing stays in `E ∖ {e}`; mutate `x[t+1..T]` → assert `max(|F(x_mut)[0..t] - F(x)[0..t]|) == 0.0` (and `f(x)[k:] == f(x[k - W + 1:])[W - 1:]` when windowed with lookback `W`) with `0` holdout queries; count prior post-revision evaluations of `H` across artifacts/rounds → assert `N_eval(H) ≤ 1` for any `"blind holdout"` claim (else disclose `N_eval(H)` and downgrade label).
 
 ### `UL-02` — Candidate Pre-Filter (`S_cand`) vs. Exact Refinement (`S_exact`) & Absorbing Failure *(G3 × Axis 1)*
 * **Rule**: Coarse indexes, windows, or buckets return a superset (`S_cand ⊇ S_exact`); compute all predicates and aggregates strictly on `S_exact = {x ∈ S_cand : P(x)}`. On intra-step fatal breaches (`τ ∈ [t, t + Δt]`), terminate immediately with pessimistic tie-breaking (`Failure > Success`).
@@ -93,4 +93,4 @@ Execute the matching ephemeral probe in the project's native runtime during Wave
 
 | Law / Gate | Target (`file:line`) | Ephemeral Probe Executed | Observed Delta | Verdict |
 | :---: | :--- | :--- | :--- | :---: |
-| `UL-0X` (`GX`) | `path/to/mod.py:42` | `<exact 1-line command or callable probe>` | `<observed output>` | `[VERIFIED DEFECT]` \| `[FALSE POSITIVE — PRUNED]` \| `[PASS]` |
+| `UL-0X` (`GX`) | `path/to/mod.py:42` | `<exact 1-line command or callable probe>` | `<observed output>` | `[VERIFIED DEFECT]` \| `[UNVERIFIED]` \| `[FALSE POSITIVE — PRUNED]` \| `[PASS]` |

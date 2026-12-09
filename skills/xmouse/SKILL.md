@@ -10,7 +10,7 @@ description: >
 
 Lightweight, zero-binary Windows companion engine (`/xmouse`, package `@iscvlab/xmouse`, pure Python `ctypes` + `Pillow`, zero telemetry, zero AGPL) paired with `/cua-driver`.
 
-### Hybrid Role Split (`Option 1`: `/cua-driver` Primary + `/xmouse` Companion)
+### Hybrid Role Split (`/cua-driver` Primary + `/xmouse` Companion)
 - **Use `/xmouse` for**:
   1. **Zero-AGPL `Set-of-Mark` (`SoM`) Coordinate Grids (`xmouse_som_capture`)**: Exact area-conserving numbered grids (`1..K`, `∑ cell_area == W × H`) over opaque 3D CAD/GIS/OpenGL viewports (Rhino, QGIS, Blender) where OS accessibility trees are empty.
   2. **Human Reflex Yield Physical Move & Drag (`xmouse_reflex_move`, `xmouse_reflex_drag`)**: Cubic Hermite trajectories (`left`, `right`, or `middle` CAD orbit/pan) boosted with `winmm.timeBeginPeriod(1)` that immediately abort and release mouse buttons in `< 10 ms` if the user moves the physical mouse (`tolerance_px`) or hits `failsafe_xy` (`(0, 0)`).
@@ -23,16 +23,7 @@ Lightweight, zero-binary Windows companion engine (`/xmouse`, package `@iscvlab/
 
 ## 1. Companion Architecture & Routing Flow
 
-```mermaid
-flowchart LR
-    In["CAD / Canvas Task (/xmouse)"] --> Kind{"Need Opaque Canvas Grid or Physical Drag?"}
-    Kind -->|"Opaque 3D Viewport Targeting"| SoM["1. PrintWindow + Exact-Partition Set-of-Mark Grid (1..K, Zero AGPL)"]
-    SoM -->|"Cell XY Resolved"| Act{"Classic Win32 Click or 3D Orbit/Pan Drag?"}
-    Kind -->|"3D Orbit / Pan / Hardware Drag"| Reflex["2. Physical Takeover (timeBeginPeriod(1) + < 10 ms Reflex Yield, L/R/Middle)"]
-    Act -->|"Classic Win32/MFC HWND"| Ghost["3. Ghost Click / Type / Scroll (0.0 px Hijack, UIPI-Honest)"]
-    Act -->|"3D Orbit / Pan Drag"| Reflex
-    Kind -->|"Modern UIA / Hotkey / Electron / macOS"| Cua["Delegate to /cua-driver"]
-```
+`CAD / Canvas Task (/xmouse)` → (`Opaque 3D Viewport`: `PrintWindow` + Exact-Partition Set-of-Mark Grid `1..K` → [`3D Orbit/Pan Drag`: Physical Takeover `timeBeginPeriod(1)` + `< 10 ms` Human Reflex Yield, L/R/Middle | `Classic Win32/MFC HWND`: Ghost Click / Type / Scroll `0.0 px` Hijack, UIPI-Honest]) • `Modern UIA / Hotkey / Electron / macOS` → delegate to `/cua-driver`.
 
 ### Core Guarantees & Known Boundaries
 1. **Exact-Partition `Set-of-Mark` (`SoM`)**: `compute_som_grid` partitions any live non-minimized window client area into `grid_cols × grid_rows` cells (`∑ cell_area == width × height`) and emits `<stem>_som_manifest.json` without ML downloads or AGPL models.
@@ -78,6 +69,7 @@ python "<SKILL_DIR>/scripts/xmouse_cli.py" self-test
 | Chained Command | Execution Protocol |
 | :--- | :--- |
 | **`/xmouse` + `/cua-driver`** | **Hybrid Primary/Companion Split**: Run `/cua-driver` for native UIA/AX/AT-SPI control trees, hotkeys, Electron/WinUI3/WPF apps, and CDP `browser_*`; invoke `/xmouse` for zero-AGPL opaque-canvas SoM grids and `< 10 ms` Human Reflex Yield drags. |
-| **`/xmouse` + `/rhino` / `/qgis` / `/cad`** | **API First, Reflex Viewport Fallback**: Use dedicated CAD/GIS MCP tools for geometry/layer mutations; use `/xmouse` (`xmouse_som_capture` + `xmouse_reflex_drag` with `button="middle"`/`"right"`) when visual viewport orbit/pan with instant human yield is needed. |
+| **`/xmouse` + `/rhino` / `/qgis` / `/cad` / `/blender`** | **API First, Reflex Viewport Fallback**: Use dedicated CAD/GIS/3D MCP tools for geometry/layer mutations; use `/xmouse` (`xmouse_som_capture` + `xmouse_reflex_drag` with `button="middle"`/`"right"`) when visual viewport orbit/pan with instant human yield is needed. |
+| **`/xmouse` + `/xultra` / `/swarm` / `run_workflow`** | **Single-Writer Hardware Cursor & HWND Lock**: Parallel workers may run read-only `xmouse_list_monitors`, `xmouse_list_windows`, or off-screen `xmouse_som_capture`; strictly **1 designated single-writer worker** in `/swarm` (never Coordinator inline; serialized Wave 2 applier in `run_workflow`) must execute all `xmouse_reflex_*`, `xmouse_ghost_*`, and `xmouse_window_cmd` calls sequentially so concurrent cursor moves never trigger `< 10 ms` Human Reflex Yield self-aborts or HWND races. |
 | **`/xmouse` + `/xboost`** | **Live Runtime & Counter-Anchor Verification (`UL-01..UL-08`)**: Verify `∑ cell_area == W × H`, `reaction_latency_ms < 10.0` with `timeBeginPeriod(1)`, `DISPATCH_FAILED_OR_UIPI_BLOCKED` on failed dispatch, and `0` top-level title overwrites. |
 | **`/xmouse` + `/xsync`** | **Cross-Repo Mirror Parity**: Keep `skills/xmouse/SKILL.md` SHA-256 byte-identical between the global skills root and the standalone `@iscvlab/xmouse` package tree (using inline code for sibling skills so standalone clones have `0` broken relative links). |

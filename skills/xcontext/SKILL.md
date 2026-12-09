@@ -21,18 +21,7 @@ Red failure modes to prevent:
 
 ## When Not to Use
 
-| Need | Use Instead |
-| :--- | :--- |
-| Generate the kickoff prompt and options for a new session | [`/xkickoff`](../xkickoff/SKILL.md) |
-| Synchronize workspace documentation before starting a new chat | [`/xsync`](../xsync/SKILL.md) |
-| Construct an implementation plan | [`/xplan`](../xplan/SKILL.md) |
-| Run primary-source or 5-wave deep research | [`/xdeep-research`](../xdeep-research/SKILL.md) |
-| Author or distill a new skill | [`/xcreate-skill`](../xcreate-skill/SKILL.md) |
-| Ratchet post-session bug/optimization patterns into Playbooks or evolve universal laws | [`/xlearn`](../xlearn/SKILL.md) |
-| Execute complex multi-file coding, debugging, or simulation tasks | [`/xboost`](../xboost/SKILL.md) |
-| General documentation briefing | [`/xbrief`](../xbrief/SKILL.md) |
-| Fast System 1 local semantic triage | [`/xlaya`](../xlaya/SKILL.md) |
-| Offload heavy multi-file work or tournaments into isolated subagent windows so the main thread stays at Round 0 | [`/xultra`](../xultra/SKILL.md) |
+Kickoff prompt → [`/xkickoff`](../xkickoff/SKILL.md) • Doc sync → [`/xsync`](../xsync/SKILL.md) • Planning → [`/xplan`](../xplan/SKILL.md) • Deep research → [`/xdeep-research`](../xdeep-research/SKILL.md) • Skill authoring → [`/xcreate-skill`](../xcreate-skill/SKILL.md) • Playbook ratchet → [`/xlearn`](../xlearn/SKILL.md) • Implementation/debug → [`/xboost`](../xboost/SKILL.md) • Doc briefing → [`/xbrief`](../xbrief/SKILL.md) • Local triage → [`/xlaya`](../xlaya/SKILL.md) • Parallel/swarm offloading → [`/xultra`](../xultra/SKILL.md).
 
 ---
 
@@ -42,17 +31,17 @@ Red failure modes to prevent:
 
 Run the deterministic context analyzer ([`scripts/check_context.py`](scripts/check_context.py)) relative to this skill's directory (`<SKILL_DIR>`):
 
-* **Windows / macOS / Linux**:
+* **Windows / macOS / Linux** *(pass `--conv-id <conversation-id>` from session metadata when known to guarantee exact targeting across concurrent tabs or active `/swarm` sessions)*:
   ```bash
-  python "<SKILL_DIR>/scripts/check_context.py"
+  python -B "<SKILL_DIR>/scripts/check_context.py" --conv-id <conversation-id>
   ```
 
 *(Optional flags:
-- `--conv-id <id_or_prefix>`: Target a specific session UUID or prefix.
+- `--conv-id <id_or_prefix>`: Target the active main session UUID/prefix deterministically, or pass a specific `/swarm` worker UUID/prefix to inspect an individual worker's window pressure.
 - `--transcript <path>`: Inspect any agent's explicit `.jsonl` session transcript file directly.
 - `--tokens` / `--days <N>` / `--all-time`: Aggregate cross-session token telemetry (`input_tokens`, `cache_read_tokens`, `output_tokens`, `models`, `subagents_spawned`, `swarm_workers_added`, `workflows_run`, and `user_conversations` vs `worker_conversations`), including top models and monthly breakdown tables.
 - `--json`: Output structured JSON including `model`/`models`, `latest_step_prompt_tokens` & `peak_step_prompt_tokens` (`input_tokens + cache_read_tokens` per step, capturing true context-window occupancy on `/swarm` coordinators), `direct_subagents`, `swarm_workers_added`, `workflows_run`, and non-fabricated `thinking_chars` (plus exact `thinking_tokens` only when reported by the backend).
-By default, `check_context.py` automatically filters out isolated subagent/worker transcripts so it always inspects the active main user conversation).*
+In bare mode without `--conv-id`, `check_context.py` runs a lazy `mtime`-sorted scan that filters out isolated subagents and `fork:"coordinator"` `/swarm` workers so it targets the most recently active main user conversation).*
 
 ### Step 2: Evaluate the 2D Health Rubric (Cumulative Round × Active Window Pressure)
 
@@ -76,10 +65,7 @@ The script parses `transcript.jsonl` `CHECKPOINT` boundaries (typically triggere
 
 ---
 
-## Quality Rubric
+## Exit Gate
 
-- [ ] `check_context.py` executed cleanly without runtime errors or external dependencies.
-- [ ] Subagent transcripts and self-referential tool outputs excluded from checkpoint counts.
-- [ ] Compaction round (with exact checkpoint step indices), active window load (`%`), peak single-step prompt tokens, active model, and total steps reported accurately.
-- [ ] Direct subagents, `/swarm` workers (`tasks`/`n`-aware), and `run_workflow` invocations accounted for accurately without fabricating `thinking_tokens`.
-- [ ] Objective health assessment delivered using the 4-tier rubric.
+- [ ] `check_context.py` ran cleanly (`--conv-id` passed when active UUID known; subagents & `fork:"coordinator"` `/swarm` workers excluded from default scan).
+- [ ] Scorecard delivered with exact compaction round, active window load (`%`), peak prompt tokens, active model, orchestration counts (`tasks`/`n`-aware), zero fabricated `thinking_tokens`, and 4-tier health action.
