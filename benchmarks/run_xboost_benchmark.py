@@ -237,11 +237,11 @@ def run_exp1_skill_discovery_audit() -> Dict[str, Any]:
 
 def run_exp2_context_compression_benchmark(warmup: int = 3, trials: int = 30) -> Dict[str, Any]:
     """Experiment 2: Measure Unbounded Repo+Vault Crawl vs /xbrief Cap-8 vs /xbrief + /xobsidian 2-Hop."""
-    parent_workspace = (
-        REPO_ROOT.parent if (REPO_ROOT.parent / "ISCV-Workspace").is_dir() else REPO_ROOT.parent.parent
-    )
-    iscv_ws = parent_workspace / "ISCV-Workspace"
-    thesis_ws = parent_workspace / "Thesis-workspace"
+    parent_workspace = REPO_ROOT.parent
+    env_primary = os.environ.get("XBOOST_BENCH_PRIMARY_WS", "").strip()
+    env_extra = os.environ.get("XBOOST_BENCH_EXTRA_WS", "").strip()
+    iscv_ws = Path(env_primary) if env_primary else REPO_ROOT
+    thesis_ws = Path(env_extra) if env_extra else (REPO_ROOT / "docs")
     env_vault = os.environ.get("XBOOST_BENCH_VAULT", "").strip()
     if env_vault and Path(env_vault).is_dir():
         vault_ws = Path(env_vault)
@@ -411,8 +411,8 @@ def run_exp3_xlaya_triage_speed(warmup: int = 3, trials: int = 30) -> Dict[str, 
         sys.path.insert(0, str(laya_script_dir))
     import laya_triage  # type: ignore
 
-    parent_ws = REPO_ROOT.parent if (REPO_ROOT.parent / "ISCV-Workspace").is_dir() else REPO_ROOT.parent.parent
-    iscv_docs = parent_ws / "ISCV-Workspace" / "docs"
+    env_docs = os.environ.get("XBOOST_BENCH_DOCS_DIR", "").strip()
+    iscv_docs = Path(env_docs) if env_docs else (REPO_ROOT / "docs")
     targets = [REPO_ROOT / "README.md", REPO_ROOT / "CHANGELOG.md"]
     if (REPO_ROOT / "docs").is_dir():
         targets.extend(sorted((REPO_ROOT / "docs").rglob("*.md")))
