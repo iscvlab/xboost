@@ -108,3 +108,7 @@ Other XBoost `/x*` skills automatically invoke [`scripts/ocr_runner.py`](scripts
 | **`/xlearn`** | **Vision & OCR Pattern Ratchet (`Tier 1B`)**: Distills verified vector `booktabs`, Thai PUA/Sara-Am glyph normalization, and VLM HTML table extraction patterns into `COMPOUND_LEARNING_PLAYBOOK.md` (`Tier 1B`). |
 | **`/xobsidian`** | **Clean Second-Brain Distillation**: Runs `ocr_runner.py` before distilling PDF papers or technical reports into atomic vault notes so `0%` glyph/encoding corruption or collapsed tables enter `VAULT_ROOT`. |
 | **`/xultra`** | **Sharded Multi-PDF / Page-Range Extraction (`Pointer-Not-Payload`)**: Fan out CPU `nano`/`edge` runs across **disjoint PDF files** or **disjoint `--pages` ranges** (`--pages 1-50`, `--pages 51-100`) via `run_workflow` `call_tool` or active `/swarm` `add{tasks:[...]}` writing to isolated `--output` folders and returning Compact Pointer Receipts (`ocr_manifest.json` + `table_p*.csv` paths); serialize or cap concurrent GPU VLM shards (`--profile workstation|max`) to avoid VRAM OOM. |
+
+---
+
+> **Runtime License Boundary (`PyMuPDF` / `AGPL-3.0`)**: `xocr` first-party code is `MIT`, **but** Tier-0/Tier-1 PDF parsing invokes `PyMuPDF` (`import fitz`), which is dual-licensed under **`GNU AGPL-3.0`** (or commercial Artifex license). Distributing bundled binaries or offering network/SaaS access with `PyMuPDF` linked triggers `AGPL-3.0` copyleft obligations unless a commercial Artifex license is obtained or the PDF backend is swapped to `pypdfium2`/`pypdf`.

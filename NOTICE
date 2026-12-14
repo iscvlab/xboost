@@ -1,0 +1,40 @@
+Agent-Skills (XBoost /x* Suite)
+Copyright (c) 2026 Napat Phasundhiae (napattan)
+
+First-Party License:
+All first-party skill specifications, CLI scripts, documentation, and tests in
+this repository are released under the MIT License (see LICENSE).
+
+Inherited Third-Party Attributions & Runtime Boundaries:
+
+1. `/xlaya` (Semantic Decision & Conformal Triage Engine):
+   - Upstream Interoperability (`laya` & `vegaml`): Stage 1 (non-autoregressive
+     ModernBERT-large & mmBERT decision heads) and Stage 2 (conformal vega-U
+     escalation) interoperate with ConvAI Innovations' `laya`
+     (https://github.com/NandhaKishorM/laya) and `vegaml` libraries, released
+     under the Apache-2.0 / MIT open-source licenses (Copyright (c) ConvAI
+     Innovations).
+   - Bundled Metadata & Export Templates: `ple_dev_29_metadata.json` and
+     generated Google ADK export templates are licensed under the Apache
+     License, Version 2.0 (Apache-2.0).
+   - Optional Local Model Notice (`gemma-3-1b-it`): Optional `gemma-3-1b-it`
+     (`"gemma-1b"` alias) is governed by Google's non-OSI Gemma Terms of Use
+     (https://ai.google.dev/gemma/terms); zero model weights are bundled in
+     this repository.
+
+2. `/xocr` (Hybrid Document AI & Spatial CAD Drawing Engine):
+   - Upstream VLM & OCR Integrations:
+     - Baidu `Unlimited-OCR` / `Unlimited-OCR 2`
+       (https://github.com/baidu/Unlimited-OCR): MIT License (Copyright (c) 2026
+       Baidu, Inc.).
+     - SCB 10X `typhoon-ocr` (https://github.com/scb-10x/typhoon-ocr),
+       `RapidOCR`, `EasyOCR`, and `pytesseract`: Apache License, Version 2.0
+       (Apache-2.0).
+   - Runtime PDF Engine (`PyMuPDF` / `fitz`) — GNU AGPL-3.0 Boundary Notice:
+     First-party `/xocr` source code in `skills/xocr/` is licensed under the
+     MIT License, **but** executing Tier-0/Tier-1 PDF parsing invokes `PyMuPDF`
+     (`import fitz`), which is dual-licensed under **GNU AGPL-3.0** (or a
+     commercial Artifex license). Distributing bundled binaries or providing
+     network/SaaS access with `PyMuPDF` linked triggers `AGPL-3.0` copyleft
+     obligations unless a commercial Artifex license is obtained or the PDF
+     backend is swapped to `pypdfium2` / `pypdf`.
