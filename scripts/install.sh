@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # XBoost Composable Agent Skills (v3.6.0) - Universal Installer (macOS & Linux) - iscvlab/xboost
-# Links the 15-skill XBoost (/x*) suite into Claude Code (~/.claude/skills), Grok (~/.grok/skills),
+# Links the 16-skill XBoost (/x*) suite into Claude Code (~/.claude/skills), Grok (~/.grok/skills),
 # Gemini/Antigravity (~/.gemini/config/skills), and Cursor/Codex (~/.agents/skills).
 
 set -e
@@ -137,5 +137,5 @@ fi
 
 echo ""
 echo "============================================================"
-echo "  ✓ XBoost v3.6.0 Installation Complete! All 15 /x* skills ready."
+echo "  ✓ XBoost v3.6.0 Installation Complete! All 16 /x* skills ready."
 echo "============================================================"

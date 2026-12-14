@@ -1,5 +1,5 @@
 # XBoost Composable Agent Skills Installer (Windows PowerShell) - iscvlab/xboost
-# Copies the 15-skill XBoost (/x*) suite into host skill roots that exist on this machine.
+# Copies the 16-skill XBoost (/x*) suite into host skill roots that exist on this machine.
 
 param(
     [switch]$Antigravity,
@@ -178,5 +178,5 @@ if (-not [string]::IsNullOrEmpty($Workspace) -and (Test-Path $Workspace)) {
 }
 
 Write-Host "`n============================================================" -ForegroundColor Cyan
-Write-Host "  [OK] XBoost v3.6.0 Installation Complete! All 15 /x* skills ready." -ForegroundColor Green
+Write-Host "  [OK] XBoost v3.6.0 Installation Complete! All 16 /x* skills ready." -ForegroundColor Green
 Write-Host "============================================================" -ForegroundColor Cyan

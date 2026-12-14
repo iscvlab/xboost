@@ -114,7 +114,7 @@ Structure `<appDataDir>/brain/<conversation-id>/implementation_plan.md` using th
 - **Module Interface Contract**:
   - **Signature**: `<function_or_class_signature(inputs) -> outputs>`
   - **Invariants**: <Null/empty guards, unit conversions, O(N) bounds, Dual-OS path safety>
-  - **Execution Engine & Swarm Blueprint (When scaling via `/xultra`)**: <Recommended tier (`Tier 1 Direct` | `Tier 2 invoke_subagent` | `Tier 3 run_workflow` DAG | `Tier 4 active /swarm` | `Tier 5` multi-milestone team via a contract-locked `/xkickoff` brief, `[skip-interview]` only when 0 decisions remain), Pre-Locked Shared Seam Header (signatures/tokens/schemas), Cognitive-Density Shard Partitioning (`N × K × C × T`), and Wave 2A Critic Shards → Wave 2B Main Checker probes>
+  - **Execution Engine & Swarm Blueprint (When scaling via `/xultra`)**: <Recommended tier (`Tier 1 Direct` | `Tier 2 invoke_subagent` | `Tier 3 run_workflow` DAG | `Tier 4 active /swarm` | `Tier 5` multi-milestone team via a contract-locked `/xkickoff` brief or two-stage `/xrelay`, `[skip-interview]` only when 0 decisions remain), Pre-Locked Shared Seam Header (signatures/tokens/schemas), Cognitive-Density Shard Partitioning (`N × K × C × T`), and Wave 2A Critic Shards → Wave 2B Main Checker probes>
 
 ```mermaid
 flowchart LR

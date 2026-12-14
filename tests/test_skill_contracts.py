@@ -94,18 +94,29 @@ def test_roster_counts_match_disk():
     n_skills = len(SKILL_DIRS)
     readme = _read(ROOT / "README.md")
     llms = _read(ROOT / "llms.txt")
+    install_ps1 = _read(ROOT / "scripts" / "install.ps1")
+    install_sh = _read(ROOT / "scripts" / "install.sh")
     claims = {
         "README suite heading": re.findall(r"The (\d+)-Skill Suite", readme),
         "README badge": re.findall(r"Suite-(\d+)_Composable", readme),
+        "README live-E2E claim": re.findall(r"across all (\d+) `/x\*` skills", readme),
+        "README installer prompt": re.findall(r"all (\d+) /x\* skills", readme),
+        "README installer note": re.findall(r"installing the (\d+) `/x\*` skills", readme),
         "llms.txt summary": re.findall(r"Production (\d+)-skill", llms),
         "llms.txt installer": re.findall(r"install all (\d+) /x\* skills", llms),
+        "install.ps1 suite comment": re.findall(r"(\d+)-skill XBoost", install_ps1),
+        "install.ps1 completion": re.findall(r"All (\d+) /x\* skills ready", install_ps1),
+        "install.sh suite comment": re.findall(r"(\d+)-skill XBoost", install_sh),
+        "install.sh completion": re.findall(r"All (\d+) /x\* skills ready", install_sh),
     }
-    assert any(claims.values()), "no skill-count claims found in README.md or llms.txt"
+    missing = [k for k, v in claims.items() if not v]
+    assert not missing, f"missing expected skill-count claims: {missing}"
     mismatched = {k: v for k, v in claims.items() if any(int(x) != n_skills for x in v)}
     assert not mismatched, f"skill-count claims disagree with {n_skills} skills on disk: {mismatched}"
-    linked = set(re.findall(r"skills/([a-z0-9-]+)/SKILL\.md", llms))
     on_disk = {p.name for p in SKILL_DIRS}
-    assert linked == on_disk, f"llms.txt roster drift: missing={on_disk - linked}, stale={linked - on_disk}"
+    for label, text in (("llms.txt", llms), ("README.md", readme)):
+        linked = set(re.findall(r"skills/([a-z0-9-]+)/SKILL\.md", text))
+        assert linked == on_disk, f"{label} roster drift: missing={on_disk - linked}, stale={linked - on_disk}"
 
 
 @pytest.mark.parametrize(
@@ -140,7 +151,7 @@ def test_playbook_header_counts_match_rows():
     gov_claim = re.search(r"GOV-01\.\.(\d+)", header)
     assert pat_claim and fals_claim and gov_claim, "L1 header lost its PAT/FALS/GOV count markers"
     found = {
-        "PAT/OPT": (int(pat_claim.group(1)), rows(["PAT", "OPT"], ["PLAYBOOK_1A", "PLAYBOOK_1B", "PLAYBOOK_1C"])),
+        "PAT/OPT": (int(pat_claim.group(1)), rows(["PAT", "OPT"], ["PLAYBOOK_1A", "PLAYBOOK_1B", "PLAYBOOK_1C", "PLAYBOOK_1E"])),
         "FALS": (int(fals_claim.group(1)), rows(["FALS"], ["PLAYBOOK_1D"])),
         "GOV": (int(gov_claim.group(1)), rows(["GOV"], ["PLAYBOOK_1D"])),
     }
