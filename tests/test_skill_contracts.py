@@ -151,7 +151,10 @@ def test_playbook_header_counts_match_rows():
     gov_claim = re.search(r"GOV-01\.\.(\d+)", header)
     assert pat_claim and fals_claim and gov_claim, "L1 header lost its PAT/FALS/GOV count markers"
     found = {
-        "PAT/OPT": (int(pat_claim.group(1)), rows(["PAT", "OPT"], ["PLAYBOOK_1A", "PLAYBOOK_1B", "PLAYBOOK_1C", "PLAYBOOK_1E"])),
+        "PAT/OPT": (
+            int(pat_claim.group(1)),
+            rows(["PAT", "OPT"], ["PLAYBOOK_1A", "PLAYBOOK_1B", "PLAYBOOK_1C", "PLAYBOOK_1D", "PLAYBOOK_1E"]),
+        ),
         "FALS": (int(fals_claim.group(1)), rows(["FALS"], ["PLAYBOOK_1D"])),
         "GOV": (int(gov_claim.group(1)), rows(["GOV"], ["PLAYBOOK_1D"])),
     }
