@@ -21,7 +21,7 @@ Red failure modes to prevent:
 
 ## When Not to Use
 
-Plan creation → [`/xplan`](../xplan/SKILL.md) • Direct build/debug/simulation → [`/xboost`](../xboost/SKILL.md) • Primary-source research → [`/xdeep-research`](../xdeep-research/SKILL.md) • Doc sync → [`/xsync`](../xsync/SKILL.md) • Releases/PRs/QGIS zip → [`/xpublish`](../xpublish/SKILL.md) • Context health → [`/xcontext`](../xcontext/SKILL.md) • Skill authoring → [`/xcreate-skill`](../xcreate-skill/SKILL.md) • Playbook ratchet → [`/xlearn`](../xlearn/SKILL.md) • Standalone PDF/image OCR → [`/xocr`](../xocr/SKILL.md) • Desktop UIA / CAD SoM → `/cua-driver` / [`/xmouse`](../xmouse/SKILL.md) • End-of-session handoff → [`/xkickoff`](../xkickoff/SKILL.md). If the task is exclusively one of these standalone workflows without needing a workspace doc briefing first, delegate to that skill and halt.
+Plan creation → [`/xplan`](../xplan/SKILL.md) • Direct build/debug/simulation → [`/xboost`](../xboost/SKILL.md) • Primary-source research → [`/xdeep-research`](../xdeep-research/SKILL.md) • Doc sync → [`/xsync`](../xsync/SKILL.md) • Releases/PRs/QGIS zip → [`/xpublish`](../xpublish/SKILL.md) • Context health → [`/xcontext`](../xcontext/SKILL.md) • Skill authoring → [`/xcreate-skill`](../xcreate-skill/SKILL.md) • Playbook ratchet → [`/xlearn`](../xlearn/SKILL.md) • Standalone PDF/image OCR → [`/xocr`](../xocr/SKILL.md) • Desktop UIA / CAD SoM → `/cua-driver` / `/xmouse` • End-of-session handoff → [`/xkickoff`](../xkickoff/SKILL.md). If the task is exclusively one of these standalone workflows without needing a workspace doc briefing first, delegate to that skill and halt.
 
 ---
 

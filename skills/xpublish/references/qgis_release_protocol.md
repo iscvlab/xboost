@@ -32,7 +32,7 @@ The exhaustive scoped-enum and API-removal mapping lives in [`../scripts/check_q
 | **Widgets & Painting** | `QFrame.NoFrame`, `QSizePolicy.Expanding`, `QPainter.Antialiasing` | `QFrame.Shape.NoFrame`, `QSizePolicy.Policy.Expanding`, `QPainter.RenderHint.Antialiasing` *(removed `HighQualityAntialiasing` → `Antialiasing`)* |
 | **IO, Key & Page Enums** | `QIODevice.ReadOnly`, `QKeySequence.Copy`, `QPageLayout.Portrait` | `QIODevice.OpenModeFlag.ReadOnly`, `QKeySequence.StandardKey.Copy`, `QPageLayout.Orientation.Portrait` |
 | **QGIS Geometry / Units** | `QgsWkbTypes.PolygonGeometry`, `QgsUnitTypes.LayoutMillimeters` | `QgsWkbTypes.GeometryType.PolygonGeometry`, `QgsUnitTypes.LayoutUnit.LayoutMillimeters` |
-| **Moved / Removed APIs** | `QtWidgets.QAction`, `QDesktopWidget`, `dialog.exec_()` *(under `supportsQt6=True`)* | `qgis.PyQt.QtGui.QAction`, `QApplication.primaryScreen()`, `dialog.exec()` *(`check_qt6.py` escalates `exec_()` to `ERROR` when `supportsQt6=True` or `--qt6-strict`)* |
+| **Moved / Removed APIs** | `QtWidgets.QAction`, `QDesktopWidget`, `dialog.exec_()` *(under `qgisMaximumVersion>=4.0` / `--qt6-strict`)* | `qgis.PyQt.QtGui.QAction`, `QApplication.primaryScreen()`, `dialog.exec()` *(`check_qt6.py` escalates `exec_()` to `ERROR` when `qgisMaximumVersion>=4.0`, legacy `supportsQt6=True`, or `--qt6-strict`)* |
 
 > [!IMPORTANT]
 > **Zero Direct `from PyQt5` Imports:** Never import directly from `PyQt5.QtCore` or `PyQt5.QtGui`, even in fallback `except ImportError` blocks. Always import from `qgis.PyQt.*`.
@@ -70,7 +70,7 @@ QGIS enforces strict unique version numbers per plugin name in its database. You
 name=My Plugin Name
 package_name=my_plugin_slug
 qgisMinimumVersion=3.16
-supportsQt6=True
+qgisMaximumVersion=4.99
 description=Short one-sentence summary in English.
 about=Detailed description. If using percentages, write '50 percent' or '50%%' - NEVER raw '%'.
 category=Cartography
@@ -85,6 +85,7 @@ deprecated=False
 icon=icon.png        # or icon.svg
 tags=axonometric,isometric,cartography,diagram
 ```
+*(Note: `supportsQt6=True` is deprecated in QGIS 4 metadata; declare `qgisMaximumVersion=4.99` instead — `plugins.qgis.org` automatically runs Qt6 Check and grants the Qt6-compatible status without `supportsQt6`.)*
 
 ### Step 3: Package Release ZIP Archive (5 Integrated Quality Gates)
 Run the deterministic packaging engine ([`../scripts/package_qgis.py`](../scripts/package_qgis.py)):

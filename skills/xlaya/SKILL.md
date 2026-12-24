@@ -7,9 +7,9 @@ description: >-
   Do NOT use for prose/code authoring (/xboost) or exact regex search.
 ---
 
-# XLaya Semantic Decision, Code-Graph Sieve & Conformal Sidecar (`/xlaya` v2.4)
+# XLaya Semantic Decision, Code-Graph Sieve & Conformal Sidecar (`/xlaya` v2.5)
 
-Local, non-autoregressive **5-profile System 1 → System 1.5 decision, AST + brace-code sieve, tool-schema gate, and conformal triage sidecar** (`/xlaya`, `/laya`) via warm [`scripts/xlaya_mcp_server.py`](scripts/xlaya_mcp_server.py) (`6` tools, `~20–50 ms`) and CLI [`scripts/laya_triage.py`](scripts/laya_triage.py) (`v2.4.0`, [`resources/sieve_genomes.json`](resources/sieve_genomes.json)). Runs on CUDA, Apple MPS, CPU, and `0 ms` pure-Python fallback.
+Local, non-autoregressive **5-profile System 1 → System 1.5 decision, AST + brace-code sieve, tool-schema gate, and conformal triage sidecar** (`/xlaya`, `/laya`) via warm [`scripts/xlaya_mcp_server.py`](scripts/xlaya_mcp_server.py) (`6` tools, `~20–50 ms`) and CLI [`scripts/laya_triage.py`](scripts/laya_triage.py) (`v2.5.0`, [`resources/sieve_genomes.json`](resources/sieve_genomes.json)). Runs on CUDA, Apple MPS, CPU, and `0 ms` pure-Python fallback.
 
 > [!IMPORTANT]
 > **Question Schema Required (No `/goal` Loop)**: Deterministic encoder forward pass (`output_tokens: 0`) — always pass `--query`, `--ssot`, `--labels`, or `questions={...}`. Internal simplex/Platt calibration math, sequence-room limits, and Python `laya` SDK examples live in [`references/architecture.md`](references/architecture.md).

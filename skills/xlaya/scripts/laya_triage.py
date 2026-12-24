@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 laya_triage.py — 3-Stage System 1 → System 1.5 Semantic Triage, Adaptive Hardware Profile & Code-Graph Sieve Engine
-Part of the XBoost Agent Skill Framework (/xlaya v2.4.0).
+Part of the XBoost Agent Skill Framework (/xlaya v2.5.0).
 
 Architecture:
 - Stage 0 (Deterministic Chunker + Cross-Regime AST Code-Graph & Evolved Matrix Sieve):
@@ -50,9 +50,7 @@ from collections import Counter, OrderedDict
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple, Union
 
-sys.dont_write_bytecode = True
-
-__version__ = "2.4.0"
+__version__ = "2.5.0"
 
 
 def _ensure_utf8_stream(stream: Any) -> None:
@@ -73,6 +71,8 @@ os.environ.setdefault("TRANSFORMERS_VERBOSITY", "error")
 if os.name == "nt":
     os.environ.setdefault("HF_HUB_DISABLE_SYMLINKS", "1")
     os.environ.setdefault("HF_HUB_DISABLE_SYMLINKS_WARNING", "1")
+    os.environ.setdefault("MIMALLOC_PURGE_DELAY", "0")
+    os.environ.setdefault("MIMALLOC_PURGE_DECOMMITS", "1")
 
 HEADING_RE = re.compile(r"^ {0,3}(#{1,6})\s+(.+?)\s*$")
 FENCE_OPEN_RE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
@@ -401,26 +401,63 @@ def _configure_cpu_threads(torch_mod: Any) -> int:
     return int(torch_mod.get_num_threads())
 
 
+if os.name == "nt":
+    class _WinMemoryStatusEx(ctypes.Structure):
+        _fields_ = [
+            ("dwLength", ctypes.c_uint32),
+            ("dwMemoryLoad", ctypes.c_uint32),
+            ("ullTotalPhys", ctypes.c_uint64),
+            ("ullAvailPhys", ctypes.c_uint64),
+            ("ullTotalPageFile", ctypes.c_uint64),
+            ("ullAvailPageFile", ctypes.c_uint64),
+            ("ullTotalVirtual", ctypes.c_uint64),
+            ("ullAvailVirtual", ctypes.c_uint64),
+            ("ullAvailExtendedVirtual", ctypes.c_uint64),
+        ]
+
+    class _WinProcessMemoryCountersEx(ctypes.Structure):
+        _fields_ = [
+            ("cb", ctypes.c_uint32),
+            ("PageFaultCount", ctypes.c_uint32),
+            ("PeakWorkingSetSize", ctypes.c_size_t),
+            ("WorkingSetSize", ctypes.c_size_t),
+            ("QuotaPeakPagedPoolUsage", ctypes.c_size_t),
+            ("QuotaPagedPoolUsage", ctypes.c_size_t),
+            ("QuotaPeakNonPagedPoolUsage", ctypes.c_size_t),
+            ("QuotaNonPagedPoolUsage", ctypes.c_size_t),
+            ("PagefileUsage", ctypes.c_size_t),
+            ("PeakPagefileUsage", ctypes.c_size_t),
+            ("PrivateUsage", ctypes.c_size_t),
+        ]
+
+    _WIN_KERNEL32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    _WIN_GLOBAL_MEM_STATUS_EX = _WIN_KERNEL32.GlobalMemoryStatusEx
+    _WIN_GLOBAL_MEM_STATUS_EX.argtypes = [ctypes.POINTER(_WinMemoryStatusEx)]
+    _WIN_GLOBAL_MEM_STATUS_EX.restype = ctypes.c_int
+
+    _WIN_GET_CURRENT_PROCESS = _WIN_KERNEL32.GetCurrentProcess
+    _WIN_GET_CURRENT_PROCESS.argtypes = []
+    _WIN_GET_CURRENT_PROCESS.restype = ctypes.c_void_p
+
+    _WIN_GET_PROC_MEM_INFO = getattr(_WIN_KERNEL32, "K32GetProcessMemoryInfo", None)
+    if _WIN_GET_PROC_MEM_INFO is None:
+        _WIN_PSAPI = ctypes.WinDLL("psapi", use_last_error=True)
+        _WIN_GET_PROC_MEM_INFO = _WIN_PSAPI.GetProcessMemoryInfo
+    _WIN_GET_PROC_MEM_INFO.argtypes = [
+        ctypes.c_void_p,
+        ctypes.POINTER(_WinProcessMemoryCountersEx),
+        ctypes.c_uint32,
+    ]
+    _WIN_GET_PROC_MEM_INFO.restype = ctypes.c_int
+
+
 def _host_ram_gb() -> float:
     """Estimate total host system RAM in GiB using stdlib without third-party imports."""
     if os.name == "nt":
         try:
-            class _MemStatusEx(ctypes.Structure):
-                _fields_ = [
-                    ("dwLength", ctypes.c_ulong),
-                    ("dwMemoryLoad", ctypes.c_ulong),
-                    ("ullTotalPhys", ctypes.c_ulonglong),
-                    ("ullAvailPhys", ctypes.c_ulonglong),
-                    ("ullTotalPageFile", ctypes.c_ulonglong),
-                    ("ullAvailPageFile", ctypes.c_ulonglong),
-                    ("ullTotalVirtual", ctypes.c_ulonglong),
-                    ("ullAvailVirtual", ctypes.c_ulonglong),
-                    ("ullAvailExtendedVirtual", ctypes.c_ulonglong),
-                ]
-
-            stat = _MemStatusEx()
-            stat.dwLength = ctypes.sizeof(_MemStatusEx)
-            if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(stat)):  # type: ignore[attr-defined]
+            stat = _WinMemoryStatusEx()
+            stat.dwLength = ctypes.sizeof(_WinMemoryStatusEx)
+            if _WIN_GLOBAL_MEM_STATUS_EX(ctypes.byref(stat)):
                 return round(stat.ullTotalPhys / (1024 ** 3), 2)
         except Exception:  # nosec B110
             pass
@@ -739,6 +776,176 @@ def _resolve_local_laya_snapshot(subfolder: Optional[str]) -> Optional[str]:
     return None
 
 
+_DEFAULT_MIN_COMMIT_LAYA_MB = 3072
+_DEFAULT_MIN_COMMIT_VEGA_MB = 4096
+_WIN_OOM_ERROR_CODES = frozenset({8, 14, 1455})  # NOT_ENOUGH_MEMORY, OUTOFMEMORY, COMMITMENT_LIMIT
+_OOM_ERROR_MARKERS = (
+    "os error 1455",
+    "winerror 1455",
+    "paging file is too small",
+    "error_commitment_limit",
+    "status_commitment_limit",
+    "cannot allocate memory",
+    "not enough memory",
+    "out of memory",
+)
+
+
+def _is_memory_exhaustion_error(exc: BaseException) -> bool:
+    """Return True if `exc` (or its cause/context chain) represents OS virtual-memory / commit exhaustion."""
+    seen: set[int] = set()
+    cur: Optional[BaseException] = exc
+    while cur is not None and id(cur) not in seen:
+        seen.add(id(cur))
+        if isinstance(cur, MemoryError):
+            return True
+        if getattr(cur, "winerror", None) in _WIN_OOM_ERROR_CODES:
+            return True
+        if getattr(cur, "errno", None) == 12:  # ENOMEM
+            return True
+        msg = str(cur).lower()
+        if any(marker in msg for marker in _OOM_ERROR_MARKERS):
+            return True
+        cur = cur.__cause__ if cur.__cause__ is not None else cur.__context__
+    return False
+
+
+def _win_max_pagefile_bytes(current_pf_bytes: int) -> Optional[int]:
+    """Return configured Windows max pagefile bytes bounded by free volume disk space, or None if unavailable."""
+    if os.name != "nt":
+        return None
+    try:
+        import shutil
+        import winreg  # type: ignore
+
+        with winreg.OpenKey(
+            winreg.HKEY_LOCAL_MACHINE,
+            r"SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management",
+        ) as key:
+            entries, _ = winreg.QueryValueEx(key, "PagingFiles")
+        if not isinstance(entries, list) or not entries:
+            return None
+        total_max_bytes = 0
+        for raw in entries:
+            parts = str(raw).strip().split()
+            if len(parts) < 3:
+                return None  # system-managed or unknown format; stick to live ullAvailPageFile
+            pf_path, max_mb = parts[0], int(parts[2])
+            if max_mb <= 0:
+                return None  # system-managed entry
+            max_b = max_mb * 1024 * 1024
+            drive = os.path.splitdrive(pf_path)[0]
+            if drive and not drive.startswith("?"):
+                try:
+                    free_b = shutil.disk_usage(drive + "\\").free
+                    max_b = min(max_b, current_pf_bytes + free_b)
+                except OSError:
+                    pass
+            total_max_bytes += max_b
+        return total_max_bytes if total_max_bytes > 0 else None
+    except Exception:  # nosec B110
+        return None
+
+
+def get_available_commit_mb() -> Optional[float]:
+    """Return available OS virtual commit headroom in MiB
+    (including bounded Windows pagefile growth to configured max)."""
+    if os.name == "nt":
+        try:
+            stat = _WinMemoryStatusEx()
+            stat.dwLength = ctypes.sizeof(_WinMemoryStatusEx)
+            if _WIN_GLOBAL_MEM_STATUS_EX(ctypes.byref(stat)):
+                avail_bytes = int(stat.ullAvailPageFile)
+                total_pf_bytes = int(stat.ullTotalPageFile)
+                phys_bytes = int(stat.ullTotalPhys)
+                cur_pf_bytes = max(0, total_pf_bytes - phys_bytes)
+                max_pf_bytes = _win_max_pagefile_bytes(cur_pf_bytes)
+                if max_pf_bytes is not None:
+                    hard_limit = max(total_pf_bytes, phys_bytes + max_pf_bytes)
+                    commit_used = max(0, total_pf_bytes - avail_bytes)
+                    avail_bytes = max(avail_bytes, max(0, hard_limit - commit_used))
+                return round(float(avail_bytes) / (1024.0 * 1024.0), 1)
+        except Exception:  # nosec B110
+            return None
+        return None
+
+    meminfo = Path("/proc/meminfo")
+    if meminfo.is_file():
+        try:
+            vals: Dict[str, int] = {}
+            for line in meminfo.read_text(encoding="utf-8", errors="replace").splitlines():
+                parts = line.split(":")
+                if len(parts) == 2:
+                    key = parts[0].strip()
+                    if key in ("CommitLimit", "Committed_AS", "MemAvailable"):
+                        num_tok = parts[1].strip().split()[0]
+                        vals[key] = int(num_tok)
+            if "CommitLimit" in vals and "Committed_AS" in vals and vals["CommitLimit"] > 0:
+                return round(max(0, vals["CommitLimit"] - vals["Committed_AS"]) / 1024.0, 1)
+            if "MemAvailable" in vals:
+                return round(vals["MemAvailable"] / 1024.0, 1)
+        except Exception:  # nosec B110
+            return None
+    return None
+
+
+def get_process_commit_mb() -> Optional[float]:
+    """Return current process private commit charge (Windows `PrivateUsage`) or RSS (POSIX) in MiB."""
+    if os.name == "nt":
+        try:
+            pmc = _WinProcessMemoryCountersEx()
+            pmc.cb = ctypes.sizeof(_WinProcessMemoryCountersEx)
+            if _WIN_GET_PROC_MEM_INFO(_WIN_GET_CURRENT_PROCESS(), ctypes.byref(pmc), pmc.cb):
+                return round(float(pmc.PrivateUsage) / (1024.0 * 1024.0), 1)
+        except Exception:  # nosec B110
+            return None
+        return None
+
+    proc_status = Path("/proc/self/status")
+    if proc_status.is_file():
+        try:
+            for line in proc_status.read_text(encoding="utf-8", errors="replace").splitlines():
+                if line.startswith("VmRSS:"):
+                    return round(int(line.split()[1]) / 1024.0, 1)
+        except Exception:  # nosec B110
+            pass
+    try:
+        import resource  # type: ignore
+
+        rss = float(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss)
+        if sys.platform == "darwin":
+            return round(rss / (1024.0 * 1024.0), 1)
+        return round(rss / 1024.0, 1)
+    except Exception:  # nosec B110
+        return None
+
+
+def _resolve_min_commit_mb(default_mb: int) -> float:
+    raw = os.environ.get("LAYA_MIN_COMMIT_MB", "").strip()
+    if raw:
+        try:
+            return max(0.0, float(raw))
+        except ValueError:
+            pass
+    return float(default_mb)
+
+
+def _check_commit_headroom(checkpoint_label: str, default_min_mb: int) -> None:
+    """Fail fast with `MemoryError` before cold model load if Windows virtual commit headroom is critically low."""
+    if os.name != "nt":
+        return
+    min_mb = _resolve_min_commit_mb(default_min_mb)
+    if min_mb <= 0.0:
+        return
+    avail_mb = get_available_commit_mb()
+    if avail_mb is not None and avail_mb < min_mb:
+        raise MemoryError(
+            f"XLaya commit guard aborted cold load of '{checkpoint_label}': "
+            f"available Windows virtual commit ({avail_mb:.0f} MiB) is below safe floor "
+            f"({min_mb:.0f} MiB). Free commit headroom or set LAYA_MIN_COMMIT_MB=0 to override."
+        )
+
+
 def _load_laya_checkpoint(canon_key: str, resolved_device: str, cache: bool = True) -> Any:
     import laya  # type: ignore
 
@@ -754,6 +961,7 @@ def _load_laya_checkpoint(canon_key: str, resolved_device: str, cache: bool = Tr
         }
         if canon_key not in subfolder_map:
             raise ValueError(f"Unsupported Stage 1 checkpoint key: {canon_key!r}")
+        _check_commit_headroom(canon_key, _DEFAULT_MIN_COMMIT_LAYA_MB)
         subfolder = subfolder_map[canon_key]
         local_snap = _resolve_local_laya_snapshot(subfolder)
         target_id = local_snap if local_snap is not None else "convaiinnovations/laya"
@@ -764,12 +972,25 @@ def _load_laya_checkpoint(canon_key: str, resolved_device: str, cache: bool = Tr
             try:
                 agent = laya.load(target_id, subfolder=subfolder, device=resolved_device)
             except Exception as exc:
+                if _is_memory_exhaustion_error(exc):
+                    raise MemoryError(
+                        f"XLaya checkpoint load aborted for '{canon_key}' due to OS virtual memory / "
+                        f"commit exhaustion ({exc}); skipping hub retry to prevent native access violation."
+                    ) from exc
                 if local_snap is not None:
                     print(
                         f"[XLaya] Local snapshot load failed ({exc}); retrying via repo id.",
                         file=sys.stderr,
                     )
-                    agent = laya.load("convaiinnovations/laya", subfolder=subfolder, device=resolved_device)
+                    try:
+                        agent = laya.load("convaiinnovations/laya", subfolder=subfolder, device=resolved_device)
+                    except Exception as retry_exc:
+                        if _is_memory_exhaustion_error(retry_exc):
+                            raise MemoryError(
+                                f"XLaya hub fallback load aborted for '{canon_key}' due to OS virtual memory / "
+                                f"commit exhaustion ({retry_exc})."
+                            ) from retry_exc
+                        raise
                 else:
                     raise
 
@@ -899,6 +1120,7 @@ def _load_vega_checkpoint(
             _apply_vega_policy_state(agent, policy_path)
             return agent
 
+        _check_commit_headroom(cache_key, _DEFAULT_MIN_COMMIT_VEGA_MB)
         local_vega = _resolve_local_vega_snapshot(eff_model)
         vega_target = local_vega if local_vega is not None else eff_model
         with warnings.catch_warnings(), contextlib.redirect_stdout(sys.stderr):
@@ -914,19 +1136,32 @@ def _load_vega_checkpoint(
                 else:
                     agent = laya.load(vegaml=vega_target, device=resolved_device)
             except Exception as exc:
+                if _is_memory_exhaustion_error(exc):
+                    raise MemoryError(
+                        f"XLaya VegaML load aborted for '{cache_key}' due to OS virtual memory / "
+                        f"commit exhaustion ({exc}); skipping hub retry to prevent native access violation."
+                    ) from exc
                 if local_vega is not None:
                     print(
                         f"[XLaya] Local Vega snapshot load failed ({exc}); retrying via hub id.",
                         file=sys.stderr,
                     )
-                    if eff_model == "27b":
-                        agent = laya.load(
-                            vegaml="0.8b",
-                            backbone="Qwen/Qwen3.8-27B",
-                            device=resolved_device,
-                        )
-                    else:
-                        agent = laya.load(vegaml=eff_model, device=resolved_device)
+                    try:
+                        if eff_model == "27b":
+                            agent = laya.load(
+                                vegaml="0.8b",
+                                backbone="Qwen/Qwen3.8-27B",
+                                device=resolved_device,
+                            )
+                        else:
+                            agent = laya.load(vegaml=eff_model, device=resolved_device)
+                    except Exception as retry_exc:
+                        if _is_memory_exhaustion_error(retry_exc):
+                            raise MemoryError(
+                                f"XLaya VegaML hub fallback load aborted for '{cache_key}' due to OS virtual memory / "
+                                f"commit exhaustion ({retry_exc})."
+                            ) from retry_exc
+                        raise
                 else:
                     raise
 
@@ -1107,6 +1342,8 @@ def get_status(
         "vram_free_gb": vram_free_gb,
         "vram_cluster_gb": hw["vram_cluster_gb"],
         "host_ram_gb": hw["host_ram_gb"],
+        "avail_commit_mb": get_available_commit_mb(),
+        "process_commit_mb": get_process_commit_mb(),
         "recommended_vega_model": rec_vega,
         "cpu_threads": cpu_threads,
         "loaded_models": loaded,
@@ -7849,7 +8086,7 @@ def _print_human_report(payload: Dict[str, Any], args: argparse.Namespace) -> No
 def build_arg_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description=(
-            "XBoost /xlaya v2.4.0 — 5-Tier Hardware-Adaptive System 1 → System 1.5 "
+            "XBoost /xlaya v2.5.0 — 5-Tier Hardware-Adaptive System 1 → System 1.5 "
             "Triage & Cross-Regime Code-Graph Sieve Engine"
         )
     )
@@ -8069,13 +8306,18 @@ def build_arg_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
+    sys.dont_write_bytecode = True
     _ensure_utf8_stream(sys.stdout)
     _ensure_utf8_stream(sys.stderr)
     parser = build_arg_parser()
     args = parser.parse_args(argv)
 
     if args.self_test:
-        report = run_self_test()
+        try:
+            report = run_self_test()
+        except MemoryError as exc:
+            print(f"[XLaya OOM Guard] {exc}", file=sys.stderr)
+            return 3
         print(json.dumps(report, indent=2, ensure_ascii=False))
         return 0 if report.get("ok") else 1
 
@@ -8140,15 +8382,22 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 thorough=args.thorough,
                 rubric_preset=args.rubric_preset,
             )
-        fit_res = fit_policy(
-            rows=rows_data,
-            questions=q_data,
-            policy_path=args.policy_path,
-            vega_model=args.vega_model,
-            device=args.device,
-            target_precision=args.target_precision,
-            resident_cache=False,
-        )
+        try:
+            fit_res = fit_policy(
+                rows=rows_data,
+                questions=q_data,
+                policy_path=args.policy_path,
+                vega_model=args.vega_model,
+                device=args.device,
+                target_precision=args.target_precision,
+                resident_cache=False,
+            )
+        except ValueError as exc:
+            print(f"[XLaya Error] {exc}", file=sys.stderr)
+            return 2
+        except MemoryError as exc:
+            print(f"[XLaya OOM Guard] {exc}", file=sys.stderr)
+            return 3
         print(json.dumps(fit_res, indent=2, ensure_ascii=False))
         return 0 if fit_res.get("ok") else 1
 
@@ -8167,19 +8416,26 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 thorough=args.thorough,
                 rubric_preset=args.rubric_preset,
             )
-        mm_res = predict_direct(
-            questions=q_data,
-            vega=True,
-            vega_model=args.vega_model,
-            views=args.views,
-            policy_path=args.policy_path,
-            image=args.image or None,
-            audio=args.audio or None,
-            video=args.video or None,
-            device=args.device,
-            profile=args.profile,
-            agent_tier=args.agent_tier,
-        )
+        try:
+            mm_res = predict_direct(
+                questions=q_data,
+                vega=True,
+                vega_model=args.vega_model,
+                views=args.views,
+                policy_path=args.policy_path,
+                image=args.image or None,
+                audio=args.audio or None,
+                video=args.video or None,
+                device=args.device,
+                profile=args.profile,
+                agent_tier=args.agent_tier,
+            )
+        except ValueError as exc:
+            print(f"[XLaya Error] {exc}", file=sys.stderr)
+            return 2
+        except MemoryError as exc:
+            print(f"[XLaya OOM Guard] {exc}", file=sys.stderr)
+            return 3
         print(json.dumps(mm_res, indent=2, ensure_ascii=False))
         return 0 if mm_res.get("ok") else 1
 
@@ -8228,6 +8484,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     except ValueError as exc:
         print(f"[XLaya Error] {exc}", file=sys.stderr)
         return 2
+    except MemoryError as exc:
+        print(f"[XLaya OOM Guard] {exc}", file=sys.stderr)
+        return 3
 
     if args.json:
         print(json.dumps(payload, indent=2, ensure_ascii=False))

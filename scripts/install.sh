@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# XBoost Composable Agent Skills (v3.6.0) - Universal Installer (macOS & Linux) - iscvlab/xboost
+# XBoost Composable Agent Skills (v3.7.0) - Universal Installer (macOS & Linux) - iscvlab/xboost
 # Links the 16-skill XBoost (/x*) suite into Claude Code (~/.claude/skills), Grok (~/.grok/skills),
 # Gemini/Antigravity (~/.gemini/config/skills), and Cursor/Codex (~/.agents/skills).
 
@@ -18,14 +18,20 @@ LEGACY_DIRS=(
 )
 
 echo "============================================================"
-echo "  ⚡ XBoost Agent Skills (v3.6.0) - Universal Installer"
+echo "  ⚡ XBoost Agent Skills (v3.7.0) - Universal Installer"
 echo "============================================================"
 echo "Source: $SKILLS_SRC"
 
 MODE="copy"
 TARGET_DIR="${AGENT_SKILLS_DIR:-}"
 WORKSPACE_DIR=""
-FLAG=""
+HAS_ALL=false
+HAS_CLAUDE=false
+HAS_AGY=false
+HAS_GROK=false
+HAS_AGENTS=false
+HAS_CODEX=false
+HAS_ANY=false
 
 while [ $# -gt 0 ]; do
     case "$1" in
@@ -41,8 +47,34 @@ while [ $# -gt 0 ]; do
             TARGET_DIR="${1#*=}"
             shift
             ;;
-        --all|--claude|--antigravity|--grok|--agents|--codex)
-            FLAG="$1"
+        --all)
+            HAS_ALL=true
+            HAS_ANY=true
+            shift
+            ;;
+        --claude)
+            HAS_CLAUDE=true
+            HAS_ANY=true
+            shift
+            ;;
+        --antigravity)
+            HAS_AGY=true
+            HAS_ANY=true
+            shift
+            ;;
+        --grok)
+            HAS_GROK=true
+            HAS_ANY=true
+            shift
+            ;;
+        --agents)
+            HAS_AGENTS=true
+            HAS_ANY=true
+            shift
+            ;;
+        --codex)
+            HAS_CODEX=true
+            HAS_ANY=true
             shift
             ;;
         *)
@@ -54,11 +86,33 @@ while [ $# -gt 0 ]; do
     esac
 done
 
+INSTALLED_REALPATHS="|"
+
+resolve_realpath() {
+    (cd "$1" 2>/dev/null && pwd -P) || printf '%s' "$1"
+}
+
+SRC_REAL="$(resolve_realpath "$SKILLS_SRC")"
+
 install_to() {
     local target_dir="$1"
     local name="$2"
 
     mkdir -p "$target_dir"
+    local phys
+    phys="$(resolve_realpath "$target_dir")"
+    if [ "$phys" == "$SRC_REAL" ]; then
+        echo ""
+        echo "Skipping self-target $name ($target_dir) — identical to repository source."
+        return 0
+    fi
+    if [[ "$INSTALLED_REALPATHS" == *"|$phys|"* ]]; then
+        echo ""
+        echo "Skipping $name ($target_dir) — physical directory already updated."
+        return 0
+    fi
+    INSTALLED_REALPATHS="${INSTALLED_REALPATHS}${phys}|"
+
     echo ""
     echo "Installing into $name ($target_dir)..."
 
@@ -70,11 +124,17 @@ install_to() {
         fi
     done
 
+    local dormant_root
+    dormant_root="$(dirname "$phys")/skills_dormant"
     for skill in "$SKILLS_SRC"/*; do
         if [ -d "$skill" ]; then
             local skill_name
             skill_name="$(basename "$skill")"
             local dest="$target_dir/$skill_name"
+            if [ ! -e "$dest" ] && [ -d "$dormant_root/$skill_name" ]; then
+                echo "  ✓ Skipped /$skill_name (intentionally dormant in skills_dormant/)"
+                continue
+            fi
 
             if [ -L "$dest" ] || [ -d "$dest" ]; then
                 rm -rf "$dest"
@@ -91,7 +151,7 @@ install_to() {
 }
 
 NO_FLAG=false
-if [ -z "$FLAG" ] && [ -z "$TARGET_DIR" ] && [ -z "$WORKSPACE_DIR" ]; then
+if [ "$HAS_ANY" == false ] && [ -z "$TARGET_DIR" ] && [ -z "$WORKSPACE_DIR" ]; then
     NO_FLAG=true
 fi
 
@@ -101,41 +161,57 @@ if [ -n "$TARGET_DIR" ]; then
 fi
 
 # 1. Claude Code
-if [ "$FLAG" == "--claude" ] || [ "$FLAG" == "--all" ] || { [ "$NO_FLAG" == true ] && [ -d "$HOME/.claude" ]; }; then
+if [ "$HAS_CLAUDE" == true ] || [ "$HAS_ALL" == true ] || { [ "$NO_FLAG" == true ] && [ -d "$HOME/.claude" ]; }; then
     install_to "$HOME/.claude/skills" "Claude Code"
 fi
 
 # 2. Gemini / Antigravity
-if [ "$FLAG" == "--antigravity" ] || [ "$FLAG" == "--all" ] || { [ "$NO_FLAG" == true ] && [ -d "$HOME/.gemini" ]; }; then
+if [ "$HAS_AGY" == true ] || [ "$HAS_ALL" == true ] || { [ "$NO_FLAG" == true ] && [ -d "$HOME/.gemini" ]; }; then
     install_to "$HOME/.gemini/config/skills" "Gemini / Antigravity"
 fi
 
 # 3. Grok
 GROK_ROOT="${GROK_HOME:-$HOME/.grok}"
-if [ "$FLAG" == "--grok" ] || [ "$FLAG" == "--all" ] || { [ "$NO_FLAG" == true ] && [ -d "$GROK_ROOT" ]; }; then
+if [ "$HAS_GROK" == true ] || [ "$HAS_ALL" == true ] || { [ "$NO_FLAG" == true ] && [ -d "$GROK_ROOT" ]; }; then
     install_to "$GROK_ROOT/skills" "Grok"
 fi
 
-# 4. Universal ~/.agents/skills & ~/.codex/skills (Cursor, Codex, Windsurf, Cline, Continue, OpenHands, Local LLM Agents)
-if [ "$FLAG" == "--agents" ] || [ "$FLAG" == "--all" ] || { [ "$NO_FLAG" == true ] && [ -d "$HOME/.agents" ]; }; then
+# 4. Universal ~/.agents/skills & ~/.codex/skills (avoid duplicating ~/.agents/skills into ~/.codex/skills)
+if [ "$HAS_AGENTS" == true ] || [ "$HAS_ALL" == true ] || { [ "$NO_FLAG" == true ] && [ -d "$HOME/.agents" ]; }; then
     install_to "$HOME/.agents/skills" "Universal .agents (Cursor / Codex / Windsurf / Local LLM Agents)"
 fi
-if [ "$FLAG" == "--codex" ] || [ "$FLAG" == "--all" ] || { [ "$NO_FLAG" == true ] && [ -d "$HOME/.codex" ]; }; then
+if [ "$HAS_CODEX" == true ] || { [ "$NO_FLAG" == true ] && [ ! -d "$HOME/.agents" ] && [ -d "$HOME/.codex" ]; }; then
     install_to "$HOME/.codex/skills" "Codex (.codex)"
 fi
 
-# 5. Target workspace if provided
+# 5. Auto-discover ~/.*/skills and ~/.*/config/skills (parity with install.ps1; skip .codex unless explicit)
+if [ "$HAS_ALL" == true ] || [ "$NO_FLAG" == true ]; then
+    for dotdir in "$HOME"/.*; do
+        base_dot="$(basename "$dotdir")"
+        [ "$base_dot" = "." ] || [ "$base_dot" = ".." ] && continue
+        [ -d "$dotdir" ] || continue
+        if [ "$base_dot" = ".codex" ] && [ "$HAS_CODEX" != true ]; then continue; fi
+        for sub in "skills" "config/skills"; do
+            cand="$dotdir/$sub"
+            if [ -d "$cand" ]; then
+                install_to "$cand" "Auto-Discovered Agent ($base_dot/$sub)"
+            fi
+        done
+    done
+fi
+
+# 6. Target workspace if provided
 if [ -n "$WORKSPACE_DIR" ] && [ -d "$WORKSPACE_DIR" ]; then
     install_to "$WORKSPACE_DIR/.agents/skills" "Workspace .agents ($WORKSPACE_DIR)"
-    if [ -d "$WORKSPACE_DIR/.claude" ] || [ "$FLAG" == "--claude" ] || [ "$FLAG" == "--all" ]; then
+    if [ -d "$WORKSPACE_DIR/.claude" ] || [ "$HAS_CLAUDE" == true ] || [ "$HAS_ALL" == true ]; then
         install_to "$WORKSPACE_DIR/.claude/skills" "Workspace .claude ($WORKSPACE_DIR)"
     fi
-    if [ -d "$WORKSPACE_DIR/.grok" ] || [ "$FLAG" == "--grok" ]; then
+    if [ -d "$WORKSPACE_DIR/.grok" ] || [ "$HAS_GROK" == true ]; then
         install_to "$WORKSPACE_DIR/.grok/skills" "Workspace .grok ($WORKSPACE_DIR)"
     fi
 fi
 
 echo ""
 echo "============================================================"
-echo "  ✓ XBoost v3.6.0 Installation Complete! All 16 /x* skills ready."
+echo "  ✓ XBoost v3.7.0 Installation Complete! All 16 /x* skills ready."
 echo "============================================================"

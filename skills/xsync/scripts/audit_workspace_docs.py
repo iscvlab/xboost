@@ -14,7 +14,6 @@ Repository-agnostic deterministic verifier for Markdown (.md) and HTML (.html) s
 import argparse
 import hashlib
 import html
-import json
 import os
 import re
 import subprocess
@@ -257,24 +256,6 @@ def discover_agent_skill_roots(ws_root: Path = None) -> list:
     return roots
 
 
-def _load_optional_excluded_skills(host_root: Path) -> set:
-    """Load optional excluded skill names from sibling `skills.json` if present."""
-    for base in (host_root.parent, host_root.resolve().parent):
-        skills_json = base / "skills.json"
-        if skills_json.is_file():
-            try:
-                data = json.loads(skills_json.read_text(encoding="utf-8", errors="replace"))
-            except (OSError, ValueError):
-                return set()
-            if not isinstance(data, dict):
-                return set()
-            raw_excl = data.get("exclude", [])
-            if not isinstance(raw_excl, list):
-                return set()
-            return {str(item).strip() for item in raw_excl if isinstance(item, str) and str(item).strip()}
-    return set()
-
-
 def _collect_dir_rel_files(base_dir: Path) -> set:
     """Collect relative file paths inside a skill directory, excluding bytecode cache files."""
     return {
@@ -292,7 +273,6 @@ def discover_federated_context(ws_root: Path, include_obsidian: bool = False) ->
     script_root = Path(__file__).resolve().parents[2]
     agent_roots = discover_agent_skill_roots(ws_root)
     primary_host_root = agent_roots[0] if agent_roots else (Path.home() / ".gemini" / "config" / "skills")
-    excluded_skills = _load_optional_excluded_skills(primary_host_root)
     dormant_root = (
         primary_host_root.parent / "skills_dormant"
         if (primary_host_root.parent / "skills_dormant").is_dir()
@@ -399,7 +379,7 @@ def discover_federated_context(ws_root: Path, include_obsidian: bool = False) ->
                 canon_dir = None
                 if primary_skill_dir.is_dir():
                     canon_dir = primary_skill_dir
-                elif sdir.name in excluded_skills and dormant_skill_dir.is_dir():
+                elif dormant_skill_dir.is_dir():
                     canon_dir = dormant_skill_dir
                 elif plugins_root.is_dir():
                     direct_plugin_skill = plugins_root / cand.name / "skills" / sdir.name

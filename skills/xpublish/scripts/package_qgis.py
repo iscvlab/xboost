@@ -674,7 +674,7 @@ def main():
     parser.add_argument("--skip-qt6", action="store_true", help="Bypass Qt6 / QGIS 4 forward-compatibility gate")
     parser.add_argument(
         "--qt6-strict", action="store_true",
-        help="Treat exec_() as blocking ERROR even when metadata.txt does not declare supportsQt6=True"
+        help="Treat exec_() as blocking ERROR even when metadata.txt does not target QGIS 4+ (qgisMaximumVersion>=4.0)"
     )
     parser.add_argument("--skip-flake8", action="store_true", help="Bypass Flake8 code quality gate")
     parser.add_argument("--skip-security", action="store_true", help="Bypass security and secret audit gate")

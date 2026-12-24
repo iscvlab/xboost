@@ -404,13 +404,18 @@ DEFAULT_IGNORES = [
 
 
 def _metadata_supports_qt6(target_dir: Path) -> bool:
-    """Return True if target_dir/metadata.txt explicitly declares supportsQt6=True (or yes/1)."""
+    """Return True if metadata.txt targets QGIS 4+ (`qgisMaximumVersion>=4.0`) or legacy `supportsQt6=True`."""
     meta = target_dir / "metadata.txt"
     if not meta.is_file():
         return False
     try:
         cp = configparser.ConfigParser(interpolation=None)
         cp.read(str(meta), encoding="utf-8")
+        if cp.has_option("general", "qgisMaximumVersion"):
+            raw_max = cp.get("general", "qgisMaximumVersion").strip()
+            m_ver = re.match(r"^(\d+)", raw_max)
+            if m_ver and int(m_ver.group(1)) >= 4:
+                return True
         if cp.has_option("general", "supportsQt6"):
             return cp.get("general", "supportsQt6").strip().lower() in {"true", "yes", "1"}
     except Exception:
@@ -586,7 +591,7 @@ class Qt6CompatibilityVisitor(ast.NodeVisitor):
                     node.lineno,
                     node.col_offset,
                     "ERROR",
-                    "Method 'exec_()' is removed in PyQt6 / QGIS 4 (`supportsQt6=True` / `--qt6-strict`). "
+                    "Method 'exec_()' is removed in PyQt6 / QGIS 4 (`qgisMaximumVersion>=4.0` / `--qt6-strict`). "
                     "Migrate to 'exec()' (or annotate `# nosec` if Qt5-guarded)."
                 ))
             else:
@@ -693,7 +698,7 @@ def run_self_test() -> bool:
         good_issues = audit_directory_for_qt6(good_dir)
         assert len(good_issues) == 0, f"False positive on scoped Qt6 code: {good_issues}"
 
-        # 3. R-07: exec_() gating (WARNING by default, ERROR under supportsQt6=True or --qt6-strict, # nosec skip)
+        # 3. R-07: exec_() gating (WARNING on QGIS 3.x; ERROR on qgisMaximumVersion>=4.0, legacy supportsQt6, or strict)
         exec_dir = root / "exec_plugin"
         exec_dir.mkdir()
         (exec_dir / "dialog.py").write_text("dlg.exec_()\n", encoding="utf-8")
@@ -704,9 +709,23 @@ def run_self_test() -> bool:
         strict_issues = audit_directory_for_qt6(exec_dir, qt6_strict=True)
         assert [i[3] for i in strict_issues] == ["ERROR"], f"Expected ERROR under --qt6-strict: {strict_issues}"
 
+        (exec_dir / "metadata.txt").write_text("[general]\nname=Demo\nqgisMaximumVersion=3.99\n", encoding="utf-8")
+        qgis3_issues = audit_directory_for_qt6(exec_dir, qt6_strict=False)
+        assert [i[3] for i in qgis3_issues] == ["WARNING"], (
+            f"Expected WARNING under qgisMaximumVersion=3.99: {qgis3_issues}"
+        )
+
+        (exec_dir / "metadata.txt").write_text("[general]\nname=Demo\nqgisMaximumVersion=4.99\n", encoding="utf-8")
+        qgis4_issues = audit_directory_for_qt6(exec_dir, qt6_strict=False)
+        assert [i[3] for i in qgis4_issues] == ["ERROR"], (
+            f"Expected ERROR under qgisMaximumVersion=4.99: {qgis4_issues}"
+        )
+
         (exec_dir / "metadata.txt").write_text("[general]\nname=Demo\nsupportsQt6=True\n", encoding="utf-8")
         meta_issues = audit_directory_for_qt6(exec_dir, qt6_strict=False)
-        assert [i[3] for i in meta_issues] == ["ERROR"], f"Expected ERROR under supportsQt6=True: {meta_issues}"
+        assert [i[3] for i in meta_issues] == ["ERROR"], (
+            f"Expected ERROR under legacy supportsQt6=True: {meta_issues}"
+        )
 
         (exec_dir / "dialog.py").write_text("dlg.exec_()  # nosec\n", encoding="utf-8")
         nosec_issues = audit_directory_for_qt6(exec_dir, qt6_strict=True)
@@ -755,7 +774,7 @@ def main():
     parser.add_argument(
         "--qt6-strict",
         action="store_true",
-        help="Treat exec_() as blocking ERROR even when metadata.txt does not declare supportsQt6=True",
+        help="Treat exec_() as blocking ERROR even when metadata.txt does not target QGIS 4+ (qgisMaximumVersion>=4.0)",
     )
     parser.add_argument(
         "--self-test",
@@ -793,7 +812,7 @@ def main():
     if errors:
         print("\n❌ Plugin does NOT meet 100% QGIS 4 / Qt6 readiness.")
         sys.exit(1)
-    print("\n✅ Zero blocking Qt6 errors (review warnings above before enabling supportsQt6=True).")
+    print("\n✅ Zero blocking Qt6 errors (review warnings above before targeting qgisMaximumVersion=4.99).")
     sys.exit(0)
 
 

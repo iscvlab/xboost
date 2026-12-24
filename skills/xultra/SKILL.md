@@ -81,7 +81,7 @@ Derive topology structurally—never hardcode arbitrary headcount or word quotas
   * *Winner Promotion*: Auto-promote objective winners (cleaning `_vA.._vK`); preserve aesthetic/UI variants side-by-side with the Visual QA Scorecard.
 * **Build-Lock & Single-Writer GUI Lock**:
   * *Build & Git Locks*: On shared trees (`inherit`), parallel authors write disjoint files only—serialize compilers, installers, and `git` index ops in Wave 2 (or use `workspace:"share"` / `"branch"`).
-  * *Single-Writer GUI Lock*: Single-threaded desktop GUI/CAD/GIS/Design apps and Obsidian Hub tables allow parallel offline authoring (`Parallel Brains`) but serialize live UI/document writes in Wave 2 (or isolate slots/instances per each domain skill: `/rhino`, `/grasshopper`, `/qgis`, `/illustrator`, `/cad`, `/cua-driver`, [`/xmouse`](../xmouse/SKILL.md), `/blender`, [`/xobsidian`](../xobsidian/SKILL.md)).
+  * *Single-Writer GUI Lock*: Single-threaded desktop GUI/CAD/GIS/Design apps and Obsidian Hub tables allow parallel offline authoring (`Parallel Brains`) but serialize live UI/document writes in Wave 2 (or isolate slots/instances per each domain skill: `/rhino`, `/grasshopper`, `/qgis`, `/illustrator`, `/cad`, `/cua-driver`, `/xmouse`, `/blender`, [`/xobsidian`](../xobsidian/SKILL.md)).
 
 ---
 

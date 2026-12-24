@@ -103,6 +103,7 @@ Close implementation and evidence tasks with fresh local execution proof. **Draf
 3. **IDE ↔ Headless CLI Hook Parity**: CLI hooks execute directly without a shell wrapper and fail-closed on non-zero exit—use relative script filenames with zero `; exit 0` suffixes.
 4. **Bytecode, UTF-8 & LF Standard**: Put `sys.dont_write_bytecode = True` at **module top-level** in standalone scripts; scope `sys.stdout.reconfigure(encoding="utf-8")` strictly inside `main()` / `if __name__ == "__main__":` (never library top-level). Enforce LF (`\n`).
 5. **Cloud Sync & Hygiene**: Use atomic temp-file replacement in OneDrive/Drive folders; prevent recursive `dir/dir` or nested junctions; delete disposable scratch while keeping verified counterexamples in permanent tests or `ratchet_invariants.py`.
+6. **Clean-Config Parity**: When portable code reads optional user/host config or injects config overrides, also probe its absent/empty-config path (isolated temp config dir or offline config-loader/dry-run seam—without copying credentials or triggering interactive auth/downloads) alongside the host config so host-local state cannot mask clean-install failures.
 
 ---
 

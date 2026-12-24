@@ -26,7 +26,7 @@ $LegacyDirs = @(
 )
 
 Write-Host "============================================================" -ForegroundColor Cyan
-Write-Host "  * XBoost Agent Skills (v3.6.0) - Windows Installer" -ForegroundColor Cyan
+Write-Host "  * XBoost Agent Skills (v3.7.0) - Windows Installer" -ForegroundColor Cyan
 Write-Host "============================================================" -ForegroundColor Cyan
 Write-Host "Source: $SkillsSrc"
 
@@ -93,9 +93,15 @@ function Install-Skills([string]$TargetDir, [string]$PlatformName) {
         }
     }
 
+    $dormantRoot = Join-Path (Split-Path -Parent $physTarget) "skills_dormant"
     Get-ChildItem -Directory $SkillsSrc | ForEach-Object {
         $skillName = $_.Name
         $dest = Join-Path $TargetDir $skillName
+        $dormantDir = Join-Path $dormantRoot $skillName
+        if (-not (Test-Path $dest) -and (Test-Path $dormantDir)) {
+            Write-Host "  [OK] Skipped /$skillName (intentionally dormant in skills_dormant/)" -ForegroundColor DarkGray
+            return
+        }
 
         if ((Test-Path $dest) -and ((Resolve-PhysicalPath $_.FullName) -eq (Resolve-PhysicalPath $dest))) {
             Write-Host "  [OK] Skipped /$skillName (source == destination)" -ForegroundColor DarkGray
@@ -120,7 +126,7 @@ function Install-Skills([string]$TargetDir, [string]$PlatformName) {
 }
 
 $customTarget = if (-not [string]::IsNullOrEmpty($Target)) { $Target } elseif ($env:AGENT_SKILLS_DIR) { $env:AGENT_SKILLS_DIR } else { "" }
-$noHostFlag = -not $Antigravity.IsPresent -and -not $Claude.IsPresent -and -not $Grok.IsPresent -and -not $Agents.IsPresent -and -not $Codex.IsPresent -and [string]::IsNullOrEmpty($Workspace) -and [string]::IsNullOrEmpty($customTarget)
+$noHostFlag = -not $All.IsPresent -and -not $Antigravity.IsPresent -and -not $Claude.IsPresent -and -not $Grok.IsPresent -and -not $Agents.IsPresent -and -not $Codex.IsPresent -and [string]::IsNullOrEmpty($Workspace) -and [string]::IsNullOrEmpty($customTarget)
 
 if (-not [string]::IsNullOrEmpty($customTarget)) {
     Install-Skills $customTarget "Custom Agent Target ($customTarget)"
@@ -147,12 +153,14 @@ if ($Agents.IsPresent -or $All.IsPresent -or ($noHostFlag -and (Test-Path (Join-
     Install-Skills $agentsDir "Universal .agents (Cursor / Codex / Windsurf / Local LLM Agents)"
 }
 $codexDir = Join-Path $env:USERPROFILE ".codex\skills"
-if ($Codex.IsPresent -or $All.IsPresent -or ($noHostFlag -and (Test-Path (Join-Path $env:USERPROFILE ".codex")))) {
+$hasAgents = (Test-Path (Join-Path $env:USERPROFILE ".agents")) -or $Agents.IsPresent -or $All.IsPresent
+if ($Codex.IsPresent -or (-not $hasAgents -and $noHostFlag -and (Test-Path (Join-Path $env:USERPROFILE ".codex")))) {
     Install-Skills $codexDir "Codex (.codex)"
 }
 
 if ($All.IsPresent -or $noHostFlag) {
     Get-ChildItem -Directory -Force $env:USERPROFILE -ErrorAction SilentlyContinue | Where-Object { $_.Name.StartsWith(".") } | ForEach-Object {
+        if ($_.Name -eq ".codex" -and -not $Codex.IsPresent) { return }
         foreach ($sub in @("skills", "config\skills")) {
             $cand = Join-Path $_.FullName $sub
             if (Test-Path $cand) {
@@ -178,5 +186,5 @@ if (-not [string]::IsNullOrEmpty($Workspace) -and (Test-Path $Workspace)) {
 }
 
 Write-Host "`n============================================================" -ForegroundColor Cyan
-Write-Host "  [OK] XBoost v3.6.0 Installation Complete! All 16 /x* skills ready." -ForegroundColor Green
+Write-Host "  [OK] XBoost v3.7.0 Installation Complete! All 16 /x* skills ready." -ForegroundColor Green
 Write-Host "============================================================" -ForegroundColor Cyan

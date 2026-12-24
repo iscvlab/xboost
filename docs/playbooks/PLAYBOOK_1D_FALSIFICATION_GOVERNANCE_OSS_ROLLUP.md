@@ -1,4 +1,4 @@
-# Tier 1D Playbook — Falsification Guardrails, Maintainer Governance & OSS Rollup (`v3.6.0` — Public-Safe Edition)
+# Tier 1D Playbook — Falsification Guardrails, Maintainer Governance & OSS Rollup (`v3.7.0` — Public-Safe Edition)
 
 > **Parent L1 Router Hub**: [COMPOUND_LEARNING_PLAYBOOK.md](../COMPOUND_LEARNING_PLAYBOOK.md) (`L1` Core Hub) • **Coverage**: `34` Falsification Guardrails (`FALS-01..34`), `11` Governance Fingerprints (`GOV-01..11`), `1` Packaging Pattern (`§2B PAT-PACK-01`), and `26 PRs + 1 Hold` Upstream Rollup (`13 MERGED` [12 net live; `CLIMADA#1350` reverted, `#1358/#1349` closed unmerged `2026-12-11`], `2 OPEN`, `1 Hold`, `11 Closed`).  
 > **Peer Shards**: [1A Algorithms/Vector/GPU/MOO](./PLAYBOOK_1A_ALGORITHMS_VECTOR_GPU_CONCURRENCY.md) • [1B Spatial/CV/OCR/Agents](./PLAYBOOK_1B_SPATIAL_VISION_OCR_AGENTS.md) • [1C CAD/MCP/IoT/Quant](./PLAYBOOK_1C_CAD_MCP_WEB_IOT_QUANT.md) • [1E Visual/Figma/Deck/Web UI](./PLAYBOOK_1E_VISUAL_PRESENTATION_FIGMA_UI.md)  

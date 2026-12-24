@@ -23,7 +23,7 @@ Core pillars:
 Every reusable skill resides in the Global Agent Skills Root (`<GLOBAL_SKILLS_ROOT>/<skill-name>/`, e.g., `~/.agents/skills/` or `~/.<agent>/config/skills/`), never siloed inside a single repo's `.agents/skills/`.
 
 - **Real Directories Only**: On Windows where the global root is an NTFS junction to cloud storage (`OneDrive`), create **real directories** inside `skills/<name>/` — never nested secondary junctions (IDE watchers and Node.js globbers skip recursive reparse points).
-- **Global Git Ledger (Path-Scoped, Local-Only)**: When `<GLOBAL_SKILLS_ROOT>` is git-tracked, inspect status and stage strictly the modified skill path(s) after Tier 3 passes (never unscoped `add -A` staging, and never run `git push` without explicit user approval):
+- **Global Git Ledger (Path-Scoped, Local-Only)**: When `<GLOBAL_SKILLS_ROOT>` is git-tracked, inspect status, mark any newly linked relative target intent-to-add (`git -C "<GLOBAL_SKILLS_ROOT>" add -N -- "<new-rel-path>"`) before Tier 3 when updating a tracked skill (satisfying `audit_engine.py`'s tracked-link coherence gate without prematurely staging contents), then stage and commit strictly the modified skill path(s) after Tier 3 exits `VERDICT: PASS` (never unscoped `add -A` staging, and never run `git push` without explicit user approval):
   ```bash
   git -C "<GLOBAL_SKILLS_ROOT>" status --short
   git -C "<GLOBAL_SKILLS_ROOT>" add -- "<skill-rel-path>" && git -C "<GLOBAL_SKILLS_ROOT>" commit -m "feat(skills): update <skill-name>"

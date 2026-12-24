@@ -9,6 +9,7 @@ exclusively to `_JSONRPC_OUT`) and thread-safe idle VRAM auto-unload lifecycle m
 
 import ast
 import contextlib
+import ctypes
 import importlib
 import json
 import os
@@ -16,9 +17,7 @@ import sys
 import threading
 from typing import Any, Dict, List, Optional, Tuple
 
-sys.dont_write_bytecode = True
-
-__version__ = "2.4.0"
+__version__ = "2.5.0"
 PROTOCOL_VERSION_LATEST = "2025-03-26"
 SUPPORTED_PROTOCOL_VERSIONS: Tuple[str, ...] = ("2025-03-26", "2024-11-05")
 _REQUIRED_ANNOTATION_KEYS: Tuple[str, ...] = (
@@ -34,18 +33,66 @@ os.environ.setdefault("TRANSFORMERS_VERBOSITY", "error")
 if os.name == "nt":
     os.environ.setdefault("HF_HUB_DISABLE_SYMLINKS", "1")
     os.environ.setdefault("HF_HUB_DISABLE_SYMLINKS_WARNING", "1")
+    os.environ.setdefault("MIMALLOC_PURGE_DELAY", "0")
+    os.environ.setdefault("MIMALLOC_PURGE_DECOMMITS", "1")
 
 _SCRIPTS_DIR = os.path.dirname(os.path.abspath(__file__))
-if _SCRIPTS_DIR not in sys.path:
+if os.path.isfile(os.path.join(_SCRIPTS_DIR, "laya_triage.py")) and _SCRIPTS_DIR not in sys.path:
     sys.path.insert(0, _SCRIPTS_DIR)
 
 _JSONRPC_OUT = sys.stdout
+_IO_LOCK = threading.RLock()
 _SERVER_LOCK = threading.RLock()
 _IDLE_TIMER: Optional[threading.Timer] = None
 _IDLE_GENERATION: int = 0
+_WATCHDOG_STOP_EVENT: Optional[threading.Event] = None
+_WATCHDOG_THREAD: Optional[threading.Thread] = None
 _BACKEND_STAT: Optional[Tuple[int, int]] = None
 _DEFAULT_IDLE_TTL_SEC = 1800
+_DEFAULT_IDLE_RECYCLE_COMMIT_MB = 2048
+_DEFAULT_MAX_COMMIT_MB = 8192
+_RECYCLE_EXIT_CODE = 75
 _DEFAULT_PATTERN = "*.md,*.html,*.txt,*.json,*.jsonl,*.csv"
+
+if os.name == "nt":
+    class _WinPMCEx(ctypes.Structure):
+        _fields_ = [
+            ("cb", ctypes.c_uint32),
+            ("PageFaultCount", ctypes.c_uint32),
+            ("PeakWorkingSetSize", ctypes.c_size_t),
+            ("WorkingSetSize", ctypes.c_size_t),
+            ("QuotaPeakPagedPoolUsage", ctypes.c_size_t),
+            ("QuotaPagedPoolUsage", ctypes.c_size_t),
+            ("QuotaPeakNonPagedPoolUsage", ctypes.c_size_t),
+            ("QuotaNonPagedPoolUsage", ctypes.c_size_t),
+            ("PagefileUsage", ctypes.c_size_t),
+            ("PeakPagefileUsage", ctypes.c_size_t),
+            ("PrivateUsage", ctypes.c_size_t),
+        ]
+
+    _WIN_K32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    _WIN_GET_CURR_PROC = _WIN_K32.GetCurrentProcess
+    _WIN_GET_CURR_PROC.argtypes = []
+    _WIN_GET_CURR_PROC.restype = ctypes.c_void_p
+
+    _WIN_OPEN_PROC = _WIN_K32.OpenProcess
+    _WIN_OPEN_PROC.argtypes = [ctypes.c_uint32, ctypes.c_int, ctypes.c_uint32]
+    _WIN_OPEN_PROC.restype = ctypes.c_void_p
+
+    _WIN_WAIT_OBJ = _WIN_K32.WaitForSingleObject
+    _WIN_WAIT_OBJ.argtypes = [ctypes.c_void_p, ctypes.c_uint32]
+    _WIN_WAIT_OBJ.restype = ctypes.c_uint32
+
+    _WIN_CLOSE_HANDLE = _WIN_K32.CloseHandle
+    _WIN_CLOSE_HANDLE.argtypes = [ctypes.c_void_p]
+    _WIN_CLOSE_HANDLE.restype = ctypes.c_int
+
+    _WIN_GET_PROC_MEM = getattr(_WIN_K32, "K32GetProcessMemoryInfo", None)
+    if _WIN_GET_PROC_MEM is None:
+        _WIN_PSAPI = ctypes.WinDLL("psapi", use_last_error=True)
+        _WIN_GET_PROC_MEM = _WIN_PSAPI.GetProcessMemoryInfo
+    _WIN_GET_PROC_MEM.argtypes = [ctypes.c_void_p, ctypes.POINTER(_WinPMCEx), ctypes.c_uint32]
+    _WIN_GET_PROC_MEM.restype = ctypes.c_int
 
 
 def _stat_backend_file(backend_path: str) -> Optional[Tuple[int, int]]:
@@ -128,6 +175,167 @@ def _get_idle_ttl_sec() -> int:
     return max(0, parsed)
 
 
+def _get_env_int_mb(env_name: str, default_mb: int) -> int:
+    raw = os.environ.get(env_name, str(default_mb)).strip()
+    try:
+        parsed = int(float(raw))
+    except ValueError:
+        return default_mb
+    return max(0, parsed)
+
+
+def _get_idle_recycle_commit_mb() -> int:
+    """Return post-unload private commit threshold in MiB that triggers a clean worker recycle (`0` disables)."""
+    return _get_env_int_mb("LAYA_IDLE_RECYCLE_COMMIT_MB", _DEFAULT_IDLE_RECYCLE_COMMIT_MB)
+
+
+def _get_max_commit_mb() -> int:
+    """Return hard active private commit ceiling in MiB checked between requests (`0` disables)."""
+    return _get_env_int_mb("LAYA_MAX_COMMIT_MB", _DEFAULT_MAX_COMMIT_MB)
+
+
+def _is_supervised() -> bool:
+    """Return True when launched under the auto-recycling `mcp_config.json` supervisor."""
+    return os.environ.get("XLAYA_SUPERVISED", "").strip() == "1"
+
+
+def _get_process_commit_mb() -> Optional[float]:
+    """Return current process private commit (Windows) or RSS (POSIX) in MiB without importing torch."""
+    mod = sys.modules.get("laya_triage")
+    if mod is not None and callable(getattr(mod, "get_process_commit_mb", None)):
+        try:
+            return mod.get_process_commit_mb()
+        except Exception:  # nosec B110
+            pass
+
+    if os.name == "nt":
+        try:
+            pmc = _WinPMCEx()
+            pmc.cb = ctypes.sizeof(_WinPMCEx)
+            if _WIN_GET_PROC_MEM(_WIN_GET_CURR_PROC(), ctypes.byref(pmc), pmc.cb):
+                return round(float(pmc.PrivateUsage) / (1024.0 * 1024.0), 1)
+        except Exception:  # nosec B110
+            return None
+        return None
+
+    try:
+        with open("/proc/self/status", "r", encoding="utf-8", errors="replace") as fh:
+            for line in fh:
+                if line.startswith("VmRSS:"):
+                    return round(int(line.split()[1]) / 1024.0, 1)
+    except OSError:
+        pass
+    try:
+        import resource  # type: ignore
+
+        rss = float(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss)
+        return round(rss / (1024.0 * 1024.0), 1) if sys.platform == "darwin" else round(rss / 1024.0, 1)
+    except Exception:  # nosec B110
+        return None
+
+
+def _maybe_recycle_process(reason: str, threshold_mb: int) -> bool:
+    """Exit with `_RECYCLE_EXIT_CODE` (75) when supervised and private commit exceeds `threshold_mb`."""
+    if threshold_mb <= 0:
+        return False
+    commit_mb = _get_process_commit_mb()
+    if commit_mb is None or commit_mb < float(threshold_mb):
+        return False
+    if _is_supervised():
+        sys.stderr.write(
+            f"[xlaya-mcp] commit guard ({reason}): {commit_mb:.1f} MiB >= {threshold_mb} MiB; "
+            f"recycling worker (exit {_RECYCLE_EXIT_CODE})\n"
+        )
+        sys.stderr.flush()
+        os._exit(_RECYCLE_EXIT_CODE)
+    sys.stderr.write(
+        f"[xlaya-mcp] commit guard ({reason}): {commit_mb:.1f} MiB >= {threshold_mb} MiB "
+        "(unsupervised; skipping self-recycle)\n"
+    )
+    sys.stderr.flush()
+    return True
+
+
+def _stop_parent_watchdog(timeout: float = 1.5) -> None:
+    """Signal and join any active parent-PID watchdog thread so handles and threads never leak."""
+    global _WATCHDOG_STOP_EVENT, _WATCHDOG_THREAD
+    with _SERVER_LOCK:
+        stop_ev = _WATCHDOG_STOP_EVENT
+        thread = _WATCHDOG_THREAD
+        _WATCHDOG_STOP_EVENT = None
+        _WATCHDOG_THREAD = None
+    if stop_ev is not None:
+        stop_ev.set()
+    if thread is not None and thread.is_alive() and thread is not threading.current_thread():
+        thread.join(timeout=timeout)
+
+
+def _start_parent_watchdog(
+    ppid: Optional[int] = None,
+    *,
+    poll_interval_sec: float = 2.0,
+) -> Optional[threading.Thread]:
+    """Monitor parent PID in a stoppable daemon thread and terminate immediately if orphaned."""
+    global _WATCHDOG_STOP_EVENT, _WATCHDOG_THREAD
+    if os.environ.get("XLAYA_DISABLE_PARENT_WATCHDOG", "").strip() == "1":
+        return None
+    target_ppid = os.getppid() if ppid is None else int(ppid)
+    if target_ppid <= 1:
+        return None
+    _stop_parent_watchdog()
+    stop_event = threading.Event()
+
+    def _watch() -> None:
+        if os.name == "nt":
+            try:
+                synchronize = 0x00100000
+                wait_timeout_ms = max(50, min(500, int(poll_interval_sec * 1000)))
+                ctypes.set_last_error(0)
+                handle = _WIN_OPEN_PROC(synchronize, 0, target_ppid)
+                if not handle:
+                    err = int(ctypes.get_last_error())
+                    if err == 87 and not stop_event.is_set():  # ERROR_INVALID_PARAMETER -> parent already gone
+                        sys.stderr.write(
+                            f"[xlaya-mcp] parent PID {target_ppid} already exited; terminating orphan\n"
+                        )
+                        sys.stderr.flush()
+                        os._exit(0)
+                    return
+                try:
+                    while not stop_event.is_set():
+                        wait_res = int(_WIN_WAIT_OBJ(handle, wait_timeout_ms))
+                        if wait_res == 0:  # WAIT_OBJECT_0
+                            if not stop_event.is_set():
+                                sys.stderr.write(
+                                    f"[xlaya-mcp] parent PID {target_ppid} exited; terminating to prevent orphan\n"
+                                )
+                                sys.stderr.flush()
+                                os._exit(0)
+                            return
+                        if wait_res != 258:  # WAIT_TIMEOUT
+                            return
+                finally:
+                    _WIN_CLOSE_HANDLE(handle)
+            except Exception:  # nosec B110
+                return
+        else:
+            interval = max(0.05, float(poll_interval_sec))
+            while not stop_event.wait(interval):
+                if os.getppid() != target_ppid:
+                    sys.stderr.write(
+                        f"[xlaya-mcp] parent PID {target_ppid} exited; terminating to prevent orphan\n"
+                    )
+                    sys.stderr.flush()
+                    os._exit(0)
+
+    thread = threading.Thread(target=_watch, name="xlaya-parent-watchdog", daemon=True)
+    with _SERVER_LOCK:
+        _WATCHDOG_STOP_EVENT = stop_event
+        _WATCHDOG_THREAD = thread
+    thread.start()
+    return thread
+
+
 def _cancel_idle_timer() -> None:
     """Cancel any pending idle VRAM auto-unload timer under `_SERVER_LOCK`."""
     global _IDLE_TIMER, _IDLE_GENERATION
@@ -148,9 +356,10 @@ def _backend_has_loaded_models(backend: Any = None) -> bool:
 
 
 def _on_idle_timeout(expected_gen: Optional[int] = None) -> None:
-    """Daemon timer callback: unload warm Laya/VegaML models after idle TTL expires."""
+    """Daemon timer callback: unload warm Laya/VegaML models after idle TTL expires
+    (lock order: _IO_LOCK -> _SERVER_LOCK)."""
     global _IDLE_TIMER
-    with _SERVER_LOCK:
+    with _IO_LOCK, _SERVER_LOCK:
         if expected_gen is not None and expected_gen != _IDLE_GENERATION:
             return
         _IDLE_TIMER = None
@@ -165,6 +374,7 @@ def _on_idle_timeout(expected_gen: Optional[int] = None) -> None:
         except Exception as exc:
             sys.stderr.write(f"[xlaya-mcp] idle auto-unload warning: {exc}\n")
             sys.stderr.flush()
+        _maybe_recycle_process("idle-post-unload", _get_idle_recycle_commit_mb())
 
 
 def _reset_idle_timer() -> None:
@@ -733,6 +943,10 @@ def dispatch_mcp_tool(name: str, arguments: Dict[str, Any]) -> Dict[str, Any]:
             )
             payload["mcp_version"] = __version__
             payload["idle_ttl_sec"] = _get_idle_ttl_sec()
+            payload["process_commit_mb"] = _get_process_commit_mb()
+            payload["idle_recycle_commit_mb"] = _get_idle_recycle_commit_mb()
+            payload["max_commit_mb"] = _get_max_commit_mb()
+            payload["supervised"] = _is_supervised()
             return payload
 
         if name == "xlaya_triage":
@@ -1091,7 +1305,40 @@ def run_self_check() -> Dict[str, Any]:
         "tools": actual_names,
         "annotations_verified": True,
         "idle_ttl_sec": _get_idle_ttl_sec(),
+        "process_commit_mb": _get_process_commit_mb(),
+        "idle_recycle_commit_mb": _get_idle_recycle_commit_mb(),
+        "max_commit_mb": _get_max_commit_mb(),
+        "supervised": _is_supervised(),
     }
+
+
+def _post_response_commit_guard(req: Dict[str, Any]) -> None:
+    """Check private commit strictly AFTER a JSON-RPC response has been flushed to stdout."""
+    if str(req.get("method", "")) != "tools/call":
+        return
+    params = req.get("params")
+    tool_name = str(params.get("name", "")) if isinstance(params, dict) else ""
+    if tool_name == "xlaya_unload":
+        _maybe_recycle_process("post-unload", _get_idle_recycle_commit_mb())
+        return
+    hard_mb = _get_max_commit_mb()
+    if hard_mb <= 0:
+        return
+    commit_mb = _get_process_commit_mb()
+    if commit_mb is None or commit_mb < float(hard_mb):
+        return
+    with _IO_LOCK, _SERVER_LOCK:
+        _cancel_idle_timer()
+        backend = sys.modules.get("laya_triage")
+        if backend is not None and callable(getattr(backend, "unload_models", None)):
+            try:
+                with contextlib.redirect_stdout(sys.stderr):
+                    backend.unload_models()
+            except Exception as exc:
+                sys.stderr.write(f"[xlaya-mcp] hard-ceiling unload warning: {exc}\n")
+                sys.stderr.flush()
+        post_thresh = _get_idle_recycle_commit_mb() or hard_mb
+        _maybe_recycle_process("hard-commit-ceiling", min(hard_mb, post_thresh))
 
 
 def _reconfigure_utf8(stream: Any) -> None:
@@ -1105,6 +1352,7 @@ def _reconfigure_utf8(stream: Any) -> None:
 def main(argv: Optional[List[str]] = None) -> int:
     """Run the JSON-RPC 2.0 MCP server loop over `stdin`/`_JSONRPC_OUT` with Wire Purity."""
     global _JSONRPC_OUT
+    sys.dont_write_bytecode = True
     args = list(sys.argv[1:] if argv is None else argv)
 
     prev_stdout = sys.stdout
@@ -1122,8 +1370,19 @@ def main(argv: Optional[List[str]] = None) -> int:
             _JSONRPC_OUT.flush()
             return 0
 
-        for raw_line in sys.stdin:
-            line = raw_line.strip()
+        _start_parent_watchdog()
+        raw_stdin = getattr(sys.stdin, "buffer", None)
+        while True:
+            if raw_stdin is not None:
+                raw_bytes = raw_stdin.readline()
+                if not raw_bytes:
+                    break
+                line = raw_bytes.decode("utf-8", errors="replace").strip()
+            else:
+                raw_line = sys.stdin.readline()
+                if not raw_line:
+                    break
+                line = raw_line.strip()
             if not line:
                 continue
             try:
@@ -1134,11 +1393,14 @@ def main(argv: Optional[List[str]] = None) -> int:
                 continue
             if not isinstance(req, dict):
                 continue
-            resp = handle_jsonrpc_request(req)
-            if resp is not None:
-                _JSONRPC_OUT.write(json.dumps(resp, ensure_ascii=False) + "\n")
-                _JSONRPC_OUT.flush()
+            with _IO_LOCK:
+                resp = handle_jsonrpc_request(req)
+                if resp is not None:
+                    _JSONRPC_OUT.write(json.dumps(resp, ensure_ascii=False) + "\n")
+                    _JSONRPC_OUT.flush()
+                _post_response_commit_guard(req)
     finally:
+        _stop_parent_watchdog()
         _cancel_idle_timer()
         sys.stdout = prev_stdout
         _JSONRPC_OUT = prev_jsonrpc_out

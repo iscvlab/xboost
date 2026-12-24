@@ -26,7 +26,7 @@ Red failure modes prevented:
 - **`Tier 1` (Autonomous Elastic `L1` Hub + `L2` Shards — Tier A)**: Keep `COMPOUND_LEARNING_PLAYBOOK.md` (`== docs/COMPOUND_LEARNING_PLAYBOOK.md`) single-file while `< 35 KB`; approaching `35 KB`, split into an **`L1` Router Hub** (`≤ 15 KB`, `≤ 200` lines) + **`L2` Domain Shards** (`playbooks/*.md` == `docs/playbooks/*.md`, each `< 35 KB` LF):
   - `Tier 1A`: Code, Vectorization, GPU, Graph, Memory, Concurrency & MOO (`PAT-*`, `OPT-*`).
   - `Tier 1B`: Spatial, Vision, Raster, OCR & SWE Agent ([`/xocr`](../xocr/SKILL.md), [`/xlaya`](../xlaya/SKILL.md)).
-  - `Tier 1C`: CAD/GIS, PBR, Non-Intrusive GUI ([`/xmouse`](../xmouse/SKILL.md)), Web, Edge IoT & Quant.
+  - `Tier 1C`: CAD/GIS, PBR, Non-Intrusive GUI (`/xmouse`), Web, Edge IoT & Quant.
   - `Tier 1D`: Falsification Guardrails (`FALS-*`), Maintainer Governance (`GOV-*`) & Contribution Rollups.
   - **Pointer-Over-Paste & 5-Column Schema**: Store full rows only in the owning `L2` shard (never duplicated in `L1`):
     `| Pattern ID & Category | Where to Look (Grep / AST Signature) | Bug / Optimization Opportunity | Risk / Trap (FALS-*) & Safe Fix Recipe | Compact Proof Receipts |`

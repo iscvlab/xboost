@@ -1853,6 +1853,13 @@ def audit_qgis_metadata(path: Path, result: AuditResult):
                 if not val.startswith(("http://", "https://")):
                     result.add_warning(f"Metadata link `{opt}` does not start with https://: `{val}`", str(path))
 
+        if cp.has_option("general", "supportsQt6"):
+            result.add_warning(
+                "Deprecated metadata key `supportsQt6` detected; remove it and declare `qgisMaximumVersion=4.99` "
+                "for QGIS 4 / Qt6 compatibility.",
+                str(path),
+            )
+
     except Exception as e:
         result.add_blocking(f"Failed to parse `metadata.txt`: {e}", str(path))
 
@@ -2814,7 +2821,11 @@ _PERSONA_PAT = re.compile(
 )
 _PLAN_VENDOR_PAT = re.compile(
     r"(?i)\b(?:Ultra\s*20x|Max\s*20x|Pro\s*5x|"
-    r"Gemini\s+\d+(?:\.\d+)?|Claude\s+(?:Opus|Sonnet|Haiku)\s+\d+(?:\.\d+)?|GPT-[45](?:\.\d+)?)\b"
+    r"ChatGPT\s+(?:Plus|Pro|Team|Enterprise|Free)|"
+    r"Claude\s+(?:Pro|Max|Team|Enterprise)|"
+    r"Gemini\s+(?:Advanced|Ultra)|"
+    r"Gemini\s+\d+(?:\.\d+)?|Claude\s+(?:Opus|Sonnet|Haiku)\s+\d+(?:\.\d+)?|"
+    r"GPT-[4-9](?:\.\d+)*(?:-[a-z0-9-]+)?)\b"
 )
 _BUCKET3_PAT = re.compile(
     r"(?i)(≤\s*150[- ]words?|150[- ]word\s+caveman|≤\s*12\s+lines|"
@@ -3641,16 +3652,20 @@ def run_self_test() -> bool:
                 "git -C repo add -A",
                 "```",
                 "Use dispatch_subagent for parallel scouts.",
+                "Default to " + "gpt-6" + ".3-astra for audits.",
+                "Keep quota lean on " + "ChatGPT " + "Plus plans.",
             ],
             r5_pos,
         )
-        assert len(r5_pos.warnings) == 9, f"AE-02/05/E-5 mismatch ({len(r5_pos.warnings)}/9): {r5_pos.warnings}"
+        assert len(r5_pos.warnings) == 11, f"AE-02/05/E-5 mismatch ({len(r5_pos.warnings)}/11): {r5_pos.warnings}"
 
         r5_neg = AuditResult()
         _scan_skill_markdown_check4(
             troot / "universal_law_gates.md",
             [
                 "Never cite " + "Ultra " + "20x in global skills.",
+                "Sign in with ChatGPT OAuth or OpenAI Codex CLI.",
+                "Never hardcode " + "gpt-6" + ".3-astra or " + "ChatGPT " + "Plus in global skills.",
                 "Avoid `a | b` in tables:",
                 "| Rule | ❌ Forbidden |",
                 "| :--- | :--- |",
@@ -3905,7 +3920,10 @@ def main():
     parser.add_argument(
         "--qt6-strict",
         action="store_true",
-        help="Treat Qt6 exec_() as blocking ERROR even when metadata.txt does not declare supportsQt6=True",
+        help=(
+            "Treat Qt6 exec_() as blocking ERROR even when metadata.txt does not target QGIS 4+ "
+            "(qgisMaximumVersion>=4.0)"
+        ),
     )
     parser.add_argument(
         "--academic",

@@ -1,4 +1,4 @@
-# Tier 1C Playbook — Desktop CAD/GIS, PBR, MCP, IoT & Quant (`v3.6.0` — Public-Safe Edition)
+# Tier 1C Playbook — Desktop CAD/GIS, PBR, MCP, IoT & Quant (`v3.7.0` — Public-Safe Edition)
 
 > **Parent L1 Router Hub**: [COMPOUND_LEARNING_PLAYBOOK.md](../COMPOUND_LEARNING_PLAYBOOK.md) (`L1` Core Hub) • **Coverage**: `8` Patterns across `5` Prefix Families (`PAT-CAD-01..04`, `OPT-PBR-01`, `PAT-MCP-01`, `PAT-IOT-01`, `PAT-QUANT-01`).  
 > **Peer Shards**: [1A Algorithms/Vector/GPU/MOO](./PLAYBOOK_1A_ALGORITHMS_VECTOR_GPU_CONCURRENCY.md) • [1B Spatial/CV/OCR/Agents](./PLAYBOOK_1B_SPATIAL_VISION_OCR_AGENTS.md) • [1D Falsification/Governance/OSS](./PLAYBOOK_1D_FALSIFICATION_GOVERNANCE_OSS_ROLLUP.md) • [1E Visual/Figma/Deck/Web UI](./PLAYBOOK_1E_VISUAL_PRESENTATION_FIGMA_UI.md)  
@@ -27,8 +27,8 @@
 
 | Public Repository | Primary Patterns | Scope & Key Invariants |
 | :--- | :---: | :--- |
-| [`iscvlab/xboost`](https://github.com/iscvlab/xboost) | `UL-01..08`, `PAT-*`, `FALS-01..25`, `GOV-01..11` | 16 composable `/x*` skills, 11 deterministic Python CLI/MCP engines (`27,071` LOC), 5-Shard `L1+L2` Playbooks |
+| [`iscvlab/xboost`](https://github.com/iscvlab/xboost) | `UL-01..08`, `PAT-*`, `FALS-01..34`, `GOV-01..11` | 16 composable `/x*` skills, 11 deterministic Python CLI/MCP engines (`28,901` LOC), 5-Shard `L1+L2` Playbooks |
 | [`iscvlab/mcp-bridges`](https://github.com/iscvlab/mcp-bridges) | `PAT-MCP-01`, `PAT-CAD-01`, `PAT-CAD-04`, `OPT-PBR-01` | 8 LIVE CAD/GIS/Design MCP bridges (AutoCAD `/cad`, QGIS, Rhino 3D, Grasshopper, Illustrator, Figma — visual/deck patterns in `PLAYBOOK_1E`) |
 | [`iscvlab/iscv-chart-studio`](https://github.com/iscvlab/iscv-chart-studio) & [`iscvlab/iscv-live-preview`](https://github.com/iscvlab/iscv-live-preview) | `PAT-MCP-01` *(see `1E` for `PAT-WEB-01`)* | Antigravity 2.0 SEP-1865 MCP Apps (`v1.0.0 LIVE`, loopback SSE, WCAG 2.1, `0` `node_modules`) |
-| [`iscvlab/CanopyGIS`](https://github.com/iscvlab/CanopyGIS) & [`iscvlab/sse-space-syntax`](https://github.com/iscvlab/sse-space-syntax) | `PAT-CV-01`, `PAT-GPU-01`, `PAT-GRAPH-01..02`, `PAT-SEC-01` | Public `CanopyGIS v1.8.1` (`MillionTrees#184` `MERGED` `61e3e06`) & `SSE v1.1.1` Rust/QGIS Space Syntax engine (`#6905`) |
+| [`iscvlab/CanopyGIS`](https://github.com/iscvlab/CanopyGIS) & [`iscvlab/sse-space-syntax`](https://github.com/iscvlab/sse-space-syntax) | `PAT-CV-01`, `PAT-GPU-01`, `PAT-GRAPH-01..02`, `PAT-SEC-01` | Public `CanopyGIS v1.8.1` (`MillionTrees#184` `MERGED` `61e3e06`) & `SSE v1.2.2 LIVE` Rust/QGIS Space Syntax engine (`#6905`) |
 | [`iscvlab/xlaya`](https://github.com/iscvlab/xlaya) & [`iscvlab/xocr`](https://github.com/iscvlab/xocr) | `OPT-MOO-01`, `PAT-AGENT-01..02`, `PAT-OCR-01` | 5-profile System 1 → 1.5 semantic/code-graph triage (`v2.3.1 LIVE`) & hybrid CAD/PDF OCR (`v2.1.0 LIVE`) |
