@@ -18,56 +18,23 @@ Operate an AI-first Obsidian Second Brain structured as a **Flat-Root 2-Hop Smal
 
 ## 1. Dynamic Cross-Platform Vault Resolution (`Step 0`)
 
-Never hardcode vault folder names, project names, or machine user paths. Whenever `/xobsidian` is invoked (standalone or in a skill combination), resolve `VAULT_ROOT` and the Hop-0 Index Router dynamically using this 2-tier stdlib resolver:
+Never hardcode vault folder names, project names, or machine user paths. Whenever `/xobsidian` is invoked (standalone or in a skill combination), resolve `VAULT_ROOT` and the Hop-0 Index Router dynamically via the hardened 2-tier stdlib resolver implemented in [`scripts/verify_vault_graph.py`](scripts/verify_vault_graph.py):
 
-1. **Tier 1 — Local & Sibling `.obsidian/` Marker Discovery (Workspace-First)**:
-   * Check whether the current working directory itself or any immediate child/sibling directory up to 2 parent levels (`./.obsidian`, `./*/.obsidian`, `../*/.obsidian`, `../../*/.obsidian`) contains an `.obsidian/` folder. This ensures workspace-local vaults are preferred over unrelated global entries.
+1. **Tier 1 — Deterministic Workspace-First `.obsidian/` Discovery**:
+   * Scan `cwd` and `cwd.parents[:2]` (`./.obsidian`, `./*/.obsidian`, `../*/.obsidian`, `../../*/.obsidian`), deduplicating candidates by resolved physical path.
+   * When multiple vaults exist locally, rank candidates deterministically by `(-has_hop0_router, -is_open, -root_md_count, path_lower)` (never rely on arbitrary filesystem glob order).
 2. **Tier 2 — OS-Native Obsidian Global Registry (`obsidian.json`)**:
    * **Windows**: `%APPDATA%/obsidian/obsidian.json`
    * **macOS**: `~/Library/Application Support/obsidian/obsidian.json`
    * **Linux**: `~/.config/obsidian/obsidian.json`
-   * Select the registered vault directory with `"open": true` (or most recent timestamp `ts`) that exists on disk.
+   * Reject blank or whitespace-only `"path"` entries (never construct `Path("")`), require `p.is_dir()`, and rank by `(-is_open, -ts, path_lower)`.
 3. **Hop-0 Router Discovery**:
-   * Inside `VAULT_ROOT`, locate the root index router matching `00 *Index*.md` (or `00_*.md`).
+   * Inside `VAULT_ROOT`, deduplicate root index router matches (`00 *Index*.md`, `00_*Index*.md`, `00_*.md`) via set + sorted filename.
+   * If `0` routers exist → `ROUTER=NONE`; if `> 1` routers exist → `ROUTER=AMBIGUOUS` (never silently merge; pass `--router "<filename>"` explicitly).
 
-```python
-import sys, os, json, pathlib
-sys.dont_write_bytecode = True
-if sys.stdout and hasattr(sys.stdout, "reconfigure"):
-    sys.stdout.reconfigure(encoding="utf-8")
-
-vault = None
-for base in [pathlib.Path.cwd(), *pathlib.Path.cwd().parents[:2]]:
-    if (base / ".obsidian").is_dir():
-        vault = base
-        break
-    found = [d.parent for d in base.glob("*/.obsidian") if d.is_dir()]
-    if found:
-        vault = found[0]
-        break
-if not vault:
-    appdata = os.environ.get("APPDATA", "").strip()
-    candidates = (
-        ([pathlib.Path(appdata) / "obsidian/obsidian.json"] if appdata else [])
-        + [
-            pathlib.Path.home() / "Library/Application Support/obsidian/obsidian.json",
-            pathlib.Path.home() / ".config/obsidian/obsidian.json",
-        ]
-    )
-    for cfg in candidates:
-        if cfg.is_file():
-            v_map = json.loads(cfg.read_text(encoding="utf-8")).get("vaults", {})
-            ranked = sorted(v_map.values(), key=lambda v: (bool(v.get("open")), v.get("ts", 0)), reverse=True)
-            for item in ranked:
-                p = pathlib.Path(item.get("path", ""))
-                if p.is_dir():
-                    vault = p
-                    break
-        if vault:
-            break
-routers = sorted(list(vault.glob("00*Index*.md")) + list(vault.glob("00_*.md"))) if vault else []
-print("VAULT_ROOT:", vault)
-print("HOP0_ROUTER:", routers[0] if routers else None)
+```bash
+# Auto-resolve VAULT_ROOT + Hop-0 router and verify vault health (stdlib-only, zero bytecode):
+python -B "<SKILL_DIR>/scripts/verify_vault_graph.py" --json
 ```
 
 ---
@@ -94,10 +61,12 @@ The vault uses a **100% flat root directory (`<VAULT_ROOT>/*.md`)** so file tool
 
 Whenever creating or updating notes in `VAULT_ROOT`, enforce all five invariants:
 
-1. **Zero Ephemeral Repo Duplication**:
-   * Never copy transient project schedules, sprint task lists, or local repo file trees into the vault. Store only **reusable domain knowledge**: equations, SI unit bridges, standards, verified case studies, reusable code/component contracts, and empirical parameters.
-2. **Strict Frontmatter & Tag Schema (Inherit Active Vault Convention)**:
-   * Every note must begin with YAML frontmatter inheriting the active vault's established schema (e.g., `role / tier / domain / hub / status` or `title / type / domain`, plus hierarchical `tags` such as `tier/hub`, `tier/method`, `tier/asset`, `tier/package`, `domain/*`, and `status/verified`).
+1. **Durable Knowledge Boundary (Zero Ephemeral Repo Duplication)**:
+   * Store **durable, reusable domain knowledge**: governing principles, equations, SI unit bridges, standards, verified case studies, component contracts, empirical parameters, and provenance.
+   * Keep volatile coordinates, current gate/build versions, sprint schedules, local repo file trees, and live override locks in project repository SSOTs referenced via stable pointers. Preserve version-specific numbers in vault notes only when essential to a technical principle, formula, or verified benchmark (no blanket ban on numbers).
+2. **Strict Frontmatter, Freshness & Tag Schema (Inherit Active Vault Convention)**:
+   * Every note must begin on line 1 (BOM-safe) with paired YAML frontmatter (`---` ... `---` or `...`) containing `>= 1` non-empty `key: value` entry inheriting the active vault's schema (e.g., `role / tier / domain / hub / status` or `title / type / domain`, plus hierarchical `tags` such as `tier/hub`, `tier/method`, `tier/asset`, `tier/package`, `domain/*`, and `status/verified`).
+   * Refresh the `updated:` frontmatter timestamp whenever a note is substantively edited.
 3. **Unique Neighborhood Signature Invariant (`0` Parachutes)**:
    * Never batch-generate leaf notes that link only to the same parent hub or share identical `[[wikilink]]` sets (which causes Force-Atlas-2 graph layout engines to collapse them into artificial peripheral "parachute" arcs).
    * Every atomic note must link to:
@@ -106,37 +75,27 @@ Whenever creating or updating notes in `VAULT_ROOT`, enforce all five invariants
      3. At least **2 distinct peer notes** so that **zero node pairs share an identical set of undirected neighbors**.
 4. **Hybrid Native Unicode + KaTeX Typography**:
    * Always use direct UTF-8 Unicode symbols (`→`, `←`, `↔`, `×`, `÷`, `±`, `≈`, `≠`, `≤`, `≥`, `∑`, `√`, `∝`, `²`, `³`, `°`, `µ`) for inline arrows, comparisons, operators, and units—never wrap trivial symbols in LaTeX (avoid `$\rightarrow$`, `$2 \times 3$`). Reserve KaTeX (`$...$` / `$$...$$`) for genuine multi-term governing equations and mathematical proofs.
-5. **Obsidian Graph Config Persistence Rule (`.obsidian/graph.json`)**:
+5. **Obsidian Runtime Metadata & Graph Config Rule (`.obsidian/`)**:
    * Obsidian caches `.obsidian/graph.json` in memory while running and overwrites disk edits on exit. Before programmatically modifying `.obsidian/graph.json`, terminate the `Obsidian` process first, write the JSON atomically, and relaunch Obsidian afterward.
+   * **Read-Only Vault Hash Exclusion (`OBS-07`)**: Desktop Obsidian continuously mutates runtime metadata and atomic temp/cache files under `.obsidian/` (e.g., `workspace.json`, `workspace.json.tmp`, `graph.json`, `app.json`). Always exclude the entire `.obsidian/` prefix (`rel.startswith(".obsidian/")`) from read-only vault integrity or no-mutation audits—hash only note content (`*.md`) and tracked attachments.
 
-### 1-Line Graph Integrity Verification Gate
-After adding or modifying vault notes, run this stdlib audit to confirm **`0` broken wikilinks, `0` orphans, and `0` duplicate neighbor sets**:
+### Deterministic Graph Integrity Gate ([`scripts/verify_vault_graph.py`](scripts/verify_vault_graph.py))
+After adding or modifying vault notes, run [`scripts/verify_vault_graph.py`](scripts/verify_vault_graph.py) (stdlib-only, zero runtime `assert` statements, identical `sys.exit(1)` enforcement under `python -B` and `python -B -O`):
 
-```python
-import re, pathlib, collections
-v = pathlib.Path("<VAULT_ROOT>")
-notes = {p.stem: p.read_text(encoding="utf-8") for p in v.glob("*.md")}
-adj = {k: set() for k in notes}
-broken = []
-media_exts = (".png", ".jpg", ".jpeg", ".svg", ".gif", ".webp", ".pdf", ".mp4", ".csv")
-for src, txt in notes.items():
-    clean = re.sub(r"(\x60{3,}|~{3,})[\s\S]*?\1", "", txt)
-    clean = re.sub(r"\x60[^\x60\n]+\x60", "", clean)
-    for raw in re.findall(r"(?<!!)\[\[([^\]]+)\]\]", clean):
-        dst = raw.split("|")[0].split("#")[0].strip()
-        if not dst or dst.lower().endswith(media_exts):
-            continue
-        if dst not in notes:
-            broken.append((src, dst))
-        elif dst != src:
-            adj[src].add(dst)
-            adj[dst].add(src)
-orphans = [k for k, nb in adj.items() if not nb]
-sigs = collections.Counter(frozenset(nb) for nb in adj.values())
-dup_groups = sum(1 for s, c in sigs.items() if c > 1)
-print(f"NOTES={len(notes)} | BROKEN={len(broken)} | ORPHANS={len(orphans)} | DUP_NEIGHBOR_GROUPS={dup_groups}")
-assert not broken and not orphans and dup_groups == 0
+```bash
+# Standard flat-root 2-Hop vaults (enforces BROKEN=0, AMBIGUOUS_LINKS=0, ORPHANS=0,
+# DUP_NEIGHBOR_GROUPS=0, UNREACHABLE_2HOP=0, NON_ROOT_MDS=0, MISSING_FM=0):
+python -B "<SKILL_DIR>/scripts/verify_vault_graph.py" --vault "<VAULT_ROOT>" --strict --hub-counts
+
+# Read-only staged pre-verification (zero vault copying; supports repeatable :: pairs or @manifest.json):
+python -B "<SKILL_DIR>/scripts/verify_vault_graph.py" --vault "<VAULT_ROOT>" --strict --stage-map "<staged>/Note.md::Note.md" --json
+
+# Legacy / transitional vaults (keeps 2-Hop, flat-root, and frontmatter checks advisory;
+# combine --strict-2hop, --strict-flat, --strict-fm, --router "<file>", or --json as needed):
+python -B "<SKILL_DIR>/scripts/verify_vault_graph.py" --vault "<VAULT_ROOT>" --hub-counts
 ```
+
+The verifier strips CommonMark fences, inline code spans, and HTML comments before parsing `[[...]]` and non-media `![[Note]]` embeds, handles Markdown-table escaped `[[Note\|Alias]]`, skips media/attachment extensions (`.canvas`, `.m4a`, `.excalidraw`, `.json`, images/audio/video/office) plus existing non-`.md` disk files, enforces NFC canonical identity with case-collision detection, separates directed 2-Hop BFS reachability from undirected orphan/duplicate checks, prunes hidden dot-directories (`.obsidian`, `.trash`, `.git`) during flat-root scanning, and prints deterministic per-Hub atomic destination counts (`--hub-counts`).
 
 ---
 
@@ -148,19 +107,19 @@ When `/xobsidian` is combined with other slash skills in the same prompt, execut
 | :--- | :--- | :--- |
 | **`/xbrief /xobsidian`** | Resolve `VAULT_ROOT` → Read `00 *Index*.md` → `Hub - *` to load domain equations, precedents, and component invariants alongside the 8-file Repo SSOT cap. | Include Second Brain domain invariants in the Briefing Table (no vault writes unless requested). |
 | **`/xplan /xobsidian`** | Resolve `VAULT_ROOT` → Read `00 *Index*.md` → `Hub - *` to pull reusable equations, SI unit bridges, and component contracts into Phase 1 of [`/xplan`](../xplan/SKILL.md). | Bind reusable Second Brain specs directly into `implementation_plan.md` Architecture & Verification sections. |
-| **`/xdeep-research /xobsidian`** | In Wave 1, inspect `00 *Index*.md` → `Hub - *` as a **Tier-1 Prior-Art Cache** so existing verified precedents, empirical parameters, API specs, or formulas are not redundantly re-harvested. | In Wave 5, save the primary research study to the repo **AND** automatically mint/update reusable atomic notes + `Hub - *` index tables in `VAULT_ROOT`, record touched notes in `<artifactDir>/scratch/xboost_state.md` (`Session_Touched_Vault_Notes`), and run the Graph Integrity Gate. |
+| **`/xdeep-research /xobsidian`** | In Wave 1, inspect `00 *Index*.md` → `Hub - *` as a **Tier-1 Prior-Art Cache** so existing verified precedents, empirical parameters, API specs, or formulas are not redundantly re-harvested. | In Wave 5, save the primary research study to the repo **AND** automatically mint/update reusable atomic notes + `Hub - *` index tables in `VAULT_ROOT`, record touched notes in `<artifactDir>/scratch/xboost_state.md` (`Session_Touched_Vault_Notes`), and run `verify_vault_graph.py --strict --hub-counts`. |
 | **`/xboost /xobsidian`** | In XBoost Phase 1, load governing formulas, SI unit bridges, component contracts, or domain audit invariants ([`deep_audit_protocol.md`](../xboost/references/deep_audit_protocol.md)) from `00 *Index*.md` → `Hub - *`. | **Converged-Only Ratchet & Dirty-Note Rule**: Defer vault writes until **after** Phase 4 / Wave 2 passes (`0` verified defects). Record touched notes in `xboost_state.md` (`Session_Touched_Vault_Notes`); if a later turn in the same session modifies the backing code/formula, mark the note `DIRTY_IN_SESSION` and sync it before task exit. |
-| **`/xdeep-research /xboost /xobsidian`** *(+ optional `/goal`)* | **Full-Stack Loop**: Vault Cache Check → `/xdeep-research` Primary-Source Probe / Harvester on delta → Lock 2D Contract & Analytical Toy Benchmark into [`/xboost`](../xboost/SKILL.md) Phase 1. | Execute XBoost Phases 1–4 → Ratchet converged findings & component specs into `VAULT_ROOT` (`0` intermediate unverified writes) → Run Graph Integrity Gate (`BROKEN=0`, `ORPHANS=0`, `DUP_NEIGHBOR_GROUPS=0`) before `<!-- GOAL_COMPLETE -->`. |
-| **`/xlearn /xobsidian`** & **`/xcreate-skill /xobsidian`** | Resolve `VAULT_ROOT` → Read `00 *Index*.md` → `Hub - *` to cross-check existing `#tier/method` and `#tier/package` notes before Playbook or skill distillation. | After [`/xlearn`](../xlearn/SKILL.md) updates the Elastic Recursive Playbooks (`Tier 1–3`) (or [`/xcreate-skill`](../xcreate-skill/SKILL.md) passes Tier 3 `audit_engine.py --platform skill`), mint/update converged atomic notes in `VAULT_ROOT` and run the Graph Integrity Gate (`BROKEN=0`, `ORPHANS=0`, `DUP_NEIGHBOR_GROUPS=0`). |
-| **`/xsync /xobsidian`** | Resolve `VAULT_ROOT` alongside the workspace relation set. | Synchronize both project repository documentation AND matching atomic notes / `Hub - *` tables in `VAULT_ROOT` (clearing any `DIRTY_IN_SESSION` flags). |
-| **`/xocr /xobsidian`** *(or auto-triggered on PDF/image sources)* | Resolve `VAULT_ROOT` and run [`/xocr`](../xocr/SKILL.md) ([`../xocr/scripts/ocr_runner.py`](../xocr/scripts/ocr_runner.py)) on target PDF papers, technical reports, or image tables (`garble_ratio == 0.0`). | Distill `extracted_document.md` and `table_p*.csv` into atomic vault notes (`#tier/method`, `#tier/asset`) + `Hub - *.md` tables with `0%` glyph/encoding corruption (`garble_ratio == 0.0`) or collapsed tables, then run the Graph Integrity Gate. |
-| **`/xobsidian /xultra`** *(or with `run_workflow`, active `/swarm`, or a multi-milestone team)* | Resolve `VAULT_ROOT` → Parallel read-only 2-Hop Scouts (`workspace:"inherit"` in `/swarm`) inspect candidate `Hub - *.md` constellations (or jump directly to known Hubs) and share receipts via `#seq` / `fork:"<member>"` so peers avoid repeating Hop 0/1 reads. | Lock a **Pre-Assigned Bridge Matrix** in the [`/xultra`](../xultra/SKILL.md) Shared Seam Header (assigning each target note a guaranteed-unique `[[wikilink]]` neighbor signature before spawning builders); under `run_workflow` or `/swarm`, 2-Hop scouts run read-only (`workspace:"inherit"`), while **strictly 1 designated Vault Writer** (never Coordinator inline in `/swarm`) updates `Hub - *.md` tables, `00 *Index*.md` node counts, & `.obsidian/graph.json`, followed by the 1-line Graph Integrity Gate (`BROKEN=0`, `ORPHANS=0`, `DUP_NEIGHBOR_GROUPS=0`). Multi-milestone team agents never write `VAULT_ROOT` incidentally; the main agent ratchets their landed outputs as that single writer unless an approved [`/xrelay`](../xrelay/SKILL.md) contract explicitly targets a vault file with consent. |
+| **`/xdeep-research /xboost /xobsidian`** *(+ optional `/goal`)* | **Full-Stack Loop**: Vault Cache Check → `/xdeep-research` Primary-Source Probe / Harvester on delta → Lock 2D Contract & Analytical Toy Benchmark into [`/xboost`](../xboost/SKILL.md) Phase 1. | Execute XBoost Phases 1–4 → Ratchet converged findings & component specs into `VAULT_ROOT` (`0` intermediate unverified writes) → Run `verify_vault_graph.py --strict --hub-counts` (`exit 0`) before `<!-- GOAL_COMPLETE -->`. |
+| **`/xlearn /xobsidian`** & **`/xcreate-skill /xobsidian`** | Resolve `VAULT_ROOT` → Read `00 *Index*.md` → `Hub - *` to cross-check existing `#tier/method` and `#tier/package` notes before Playbook or skill distillation. | After [`/xlearn`](../xlearn/SKILL.md) updates the Elastic Recursive Playbooks (`Tier 1–3`) (or [`/xcreate-skill`](../xcreate-skill/SKILL.md) passes Tier 3 `audit_engine.py --platform skill`), mint/update converged atomic notes in `VAULT_ROOT` and run `verify_vault_graph.py --strict --hub-counts`. |
+| **`/xsync /xobsidian`** | Resolve `VAULT_ROOT` alongside the workspace relation set. | **Transactional Dual Verification**: Synchronize repo docs AND matching atomic notes / `Hub - *` tables (updating `updated:`), then execute in order: (1) [`audit_workspace_docs.py`](../xsync/scripts/audit_workspace_docs.py) on the repo workspace → (2) `audit_workspace_docs.py "<VAULT_ROOT>" --include-obsidian` (add `--files` to scope touched notes) → (3) `verify_vault_graph.py --vault "<VAULT_ROOT>" --strict --hub-counts` → clear `DIRTY_IN_SESSION` in `xboost_state.md` **ONLY after all 3 gates exit `0`**. |
+| **`/xocr /xobsidian`** *(or auto-triggered on PDF/image sources)* | Resolve `VAULT_ROOT` and run [`/xocr`](../xocr/SKILL.md) ([`../xocr/scripts/ocr_runner.py`](../xocr/scripts/ocr_runner.py)) on target PDF papers, technical reports, or image tables (`garble_ratio == 0.0`). | Distill `extracted_document.md` and `table_p*.csv` into atomic vault notes (`#tier/method`, `#tier/asset`) + `Hub - *.md` tables with `0%` glyph/encoding corruption (`garble_ratio == 0.0`) or collapsed tables, then run `verify_vault_graph.py --strict --hub-counts`. |
+| **`/xobsidian /xultra`** *(or with `run_workflow`, active `/swarm`, or a multi-milestone team)* | Resolve `VAULT_ROOT` → Parallel read-only 2-Hop Scouts (`workspace:"inherit"` in `/swarm`) inspect candidate `Hub - *.md` constellations (or jump directly to known Hubs) and share receipts via `#seq` / `fork:"<member>"` so peers avoid repeating Hop 0/1 reads. | Lock a **Pre-Assigned Bridge Matrix** in the [`/xultra`](../xultra/SKILL.md) Shared Seam Header (assigning each target note a guaranteed-unique `[[wikilink]]` neighbor signature before spawning builders); under `run_workflow` or `/swarm`, 2-Hop scouts run read-only (`workspace:"inherit"`), while **strictly 1 designated Vault Writer** (never Coordinator inline in `/swarm`) updates `Hub - *.md` tables, `00 *Index*.md` node counts, & `.obsidian/graph.json`, followed by `verify_vault_graph.py --strict --hub-counts` (`exit 0`). Multi-milestone team agents never write `VAULT_ROOT` incidentally; the main agent ratchets their landed outputs as that single writer unless an approved [`/xrelay`](../xrelay/SKILL.md) contract explicitly targets a vault file with consent. |
 
 ---
 
 ## 5. Completion Checklist
 
-- [ ] **Dynamic Vault Resolution**: Located `VAULT_ROOT` and `00 *Index*.md` via `obsidian.json` or `.obsidian/` marker scan with zero hardcoded paths.
-- [ ] **2-Hop Navigation Used**: Traversed `00 *Index*.md` → `Hub - *.md` → Atomic Nodes (or direct Hop-1 Hub jump when known in-session) without blind full-vault dumping.
-- [ ] **Hub & Hop-0 Index Synchronized**: Every newly created or relocated atomic note is linked inside its parent `Hub - *.md` table, and both the Hub's atomic node count and `00 *Index*.md`'s matching Hub count are updated.
-- [ ] **Graph Integrity Verified**: Confirmed `BROKEN=0`, `ORPHANS=0`, and `DUP_NEIGHBOR_GROUPS=0` via the 1-line verification check.
+- [ ] **Dynamic Vault Resolution**: Located `VAULT_ROOT` and `00 *Index*.md` via deterministic Tier-1 ranking or Tier-2 `obsidian.json` (blank paths rejected) with zero hardcoded paths.
+- [ ] **2-Hop Navigation & Durable Boundary**: Traversed `00 *Index*.md` → `Hub - *.md` → Atomic Nodes without blind full-vault dumping, keeping volatile repo state out of the vault.
+- [ ] **Hub, Freshness & Hop-0 Index Synchronized**: Updated `updated:` frontmatter on touched notes, linked every new/relocated atomic note in its parent `Hub - *.md` table, and matched Hub + `00 *Index*.md` node counts against `--hub-counts`.
+- [ ] **Graph Integrity & Dual Verification Passed**: Confirmed `exit 0` from `python -B "<SKILL_DIR>/scripts/verify_vault_graph.py" --vault "<VAULT_ROOT>" --strict --hub-counts` (and all 3 transactional `/xsync /xobsidian` gates before clearing `DIRTY_IN_SESSION`).
