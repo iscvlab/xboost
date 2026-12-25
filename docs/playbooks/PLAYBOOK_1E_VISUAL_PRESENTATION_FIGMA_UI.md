@@ -1,5 +1,7 @@
 # Tier 1E Playbook — Visual Presentation, Figma, PrintSnap & Web UI (`v3.7.0` — Public-Safe Edition)
 
+<!-- xsync:sanitized-edition reason="public-safe-redacted" -->
+
 > **Parent L1 Router Hub**: [COMPOUND_LEARNING_PLAYBOOK.md](../COMPOUND_LEARNING_PLAYBOOK.md) (`L1` Core Hub) • **Coverage**: `4` Patterns across `4` Prefix Families (`PAT-FIGMA-01`, `PAT-DECK-01`, `PAT-GIS-VIZ-01`, `PAT-WEB-01`).  
 > **Supersedes / Migrates**: `PAT-MCP-02` → `PAT-FIGMA-01`, `PAT-DECK-01`, `PAT-GIS-VIZ-01`; `PAT-WEB-01` (migrated from `PLAYBOOK_1C`).  
 > **Peer Shards**: [1A Algorithms/Vector/GPU/MOO](./PLAYBOOK_1A_ALGORITHMS_VECTOR_GPU_CONCURRENCY.md) • [1B Spatial/CV/OCR/Agents](./PLAYBOOK_1B_SPATIAL_VISION_OCR_AGENTS.md) • [1C CAD/MCP/IoT/Quant](./PLAYBOOK_1C_CAD_MCP_WEB_IOT_QUANT.md) • [1D Falsification/Governance/OSS](./PLAYBOOK_1D_FALSIFICATION_GOVERNANCE_OSS_ROLLUP.md)  

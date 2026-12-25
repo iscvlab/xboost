@@ -1,6 +1,8 @@
-# XBoost Cross-Workspace Compound Learning & Pattern Playbook (`L1` Router Hub `v3.7.0` — Public-Safe Edition)
+# XBoost Cross-Workspace Compound Learning & Pattern Playbook (`L1` Router Hub `v3.8.0` — Public-Safe Edition)
 
-> **Scope**: **Public-Safe `L1` Router Hub** of the **4-Tier [XBoost (`iscvlab/xboost`)](https://github.com/iscvlab/xboost) (`v3.7.0`) Cascade** (`16` `/x*` Skills) → **`5` `L2` Shards** (`docs/playbooks/PLAYBOOK_1A..1E_*.md`, `< 35 KB` LF): **`36` `PAT-*/OPT-*` / `27` Fam**, **`34` `FALS-01..34`**, **`11` `GOV-01..11`**, **`26+1` PRs (`13 MERGED` [12 net; `#1350` rev, `#1358/#1349` closed `2026-12-11`], `2 OPEN`, `1 Hold`, `11 Closed`)**.  
+<!-- xsync:sanitized-edition reason="public-safe-redacted" -->
+
+> **Scope**: **Public-Safe `L1` Router Hub** of the **4-Tier [XBoost (`iscvlab/xboost`)](https://github.com/iscvlab/xboost) (`v3.8.0`) Cascade** (`16` `/x*` Skills) → **`5` `L2` Shards** (`docs/playbooks/PLAYBOOK_1A..1E_*.md`, `< 35 KB` LF): **`36` `PAT-*/OPT-*` / `27` Fam**, **`34` `FALS-01..34`**, **`11` `GOV-01..11`**, **`26+1` PRs (`13 MERGED` [12 net; `#1350` rev, `#1358/#1349` closed `2026-12-11`], `2 OPEN`, `1 Hold`, `11 Closed`)**.  
 > **Lifecycle**: **Stage 1** (`/xbrief` `L1`→`L2` or `/xlaya`) → **Stage 4** (`/xlearn` × `/xsync --federated`) • Optional opt-in Second Brain (`/xobsidian`).
 
 ---
@@ -43,7 +45,7 @@ flowchart TD
 
 | Tier | Canonical Scope (Public-Safe Edition) | Gov | Role & Core Live Gate |
 | :--- | :--- | :---: | :--- |
-| **Tier 0 — Universal Laws** | [`deep_audit_protocol.md`](../skills/xboost/references/deep_audit_protocol.md) (`UL-01..UL-08`, `G1..G5`), [`universal_law_gates.md`](../skills/xcreate-skill/references/universal_law_gates.md) (`5-Gate` & `9-Point`), `skills/*/SKILL.md` (`v3.7.0`) | **Tier B** | `/xlearn` 5-Gate Sieve + Wave 2A Critic; zero domain leakage. |
+| **Tier 0 — Universal Laws** | [`deep_audit_protocol.md`](../skills/xboost/references/deep_audit_protocol.md) (`UL-01..UL-08`, `G1..G5`), [`universal_law_gates.md`](../skills/xcreate-skill/references/universal_law_gates.md) (`5-Gate` & `9-Point`), `skills/*/SKILL.md` (`v3.8.0`) | **Tier B** | `/xlearn` 5-Gate Sieve + Wave 2A Critic; zero domain leakage. |
 | **Tier 1 — `L1` + `5 L2`** | `docs/COMPOUND_LEARNING_PLAYBOOK.md` → `docs/playbooks/PLAYBOOK_1A..1E_*.md` | **Tier A** | `< 15 KB` `L1` hub + `< 35 KB` `L2` shards (`36 PAT-*/OPT-*`, `34 FALS`, `11 GOV`). |
 | **Tier 2A — OSS** | Upstream PR governance, deep-scan lifecycle & `26`-PR + `1`-Hold rollup (`PLAYBOOK_1D`) | **A / B** | Phases 0–7, `GOV-01..11`, `audit_engine.py --platform pr`. |
 | **Tier 2B — Botanical & 3D** | Empirical botanical database `NULL` preservation, allometry & procedural 4D PBR baking | **Tier A** | Zero fake imputation, pantropical allometry, seam-free 4D Clifford Torus PBR. |
@@ -92,7 +94,7 @@ flowchart TD
 | `PAT-OCR-01` | `1B` | `<1800px` upscale, PUA/Sara-Am, lex `"10"<"2"`, CSV stitch drift | `xocr v2.4.0` (`7,587` LOC, natural grid, `--diff-with`, 6-gate stitch, `q_hat=0.2046`, `21/21`, `xerj#2925`) |
 | `PAT-DATA-01` | `1B` | `!= 'Proprietary'`, `or 10.0`, temperate fallback in tropics, uncached `<f>` | Preserve `NULL`, pantropical allometry (`\|lat\|<23.5°`), `<f>↔<v>` + cycle guard + `CF0+NPV` (`WestFall_Allometries`) |
 | `PAT-AGENT-01` | `1B` | `.npz` anisotropy, `brotlicffi 1.2`, partial HF snapshot, `exec["stdout"]` | `xlaya v2.5.0` (`43/43`, `doc_drift.py`, commit/watchdog guards, `brotli 1.2.1+`, `encoder+tokenizer.json`) + `output or stdout` container guard |
-| `PAT-AGENT-02` | `1B` | Self-reviewed RFC, `settled`/churn, `splitlines()` JSONL, 1-stage swarm / `BudgetExceeded` wipe | Paraphrase-First, `files_read`, iter JSONL, `GOV-10`, `/xrelay v2` (`low\|mid\|full`+`/codex`, outer ledger, Stage 3A) |
+| `PAT-AGENT-02` | `1B` | Self-reviewed RFC, `splitlines()`, `BudgetExceeded`, `INLINE_DOLLAR_RE`, `.obsidian/*.json` | Paraphrase, iter JSONL, `/xrelay v2`+`/codex` (`-m`/`--effort`, `reuse_r1_codex_pass`), `--stage-map`, `OBS-07` |
 | `PAT-AGENT-03` | `1B` | Hourly LLM cron poll, ring-buf acks, silent `meta["error"]`, binary SL bool | 2-Tier SLM→LLM zero-token sleep, 4-field stat waiter, explicit `error` logs, `{T,F,None}` arbitration (`1B`) |
 | `PAT-CAD-01` | `1C` | `Brep`/`RTree`, `UserDictionary.Set` in `Parallel.For`, `File3dm` overwrite, `NamedViews.Delete+Add`, `ExplodeGeometry()` | FP64, main-thread UD, `_-SaveAs _SavePlugInData=_Yes`, `NamedViews.Add(name,vp.Id)`, `CreateBooleanRegions`+OBB, Release-JIT |
 | `PAT-CAD-02` | `1C` | Non-conformal TIN zipper holes, `tCursor+2.5e-4f`, `P_a>5 kPa`, untrusted IPC `new T[len]` | Watertight MeshGrid + ADA LUT, local-AABB voxel, 3-BVH acoustics, `UTCI` NaN, 2D Oracle→3D Delta (`EnvSim v1.2.3`) |
@@ -107,5 +109,5 @@ flowchart TD
 | `PAT-IOT-01` | `1C` | `writeValueWithoutResponse` `0000feb1`, level `0xA1`, `AXP192` | 20-byte `writeValueWithResponse`, rising-edge `0xA0→0xA1`, init `AXP192` + `2200 µF` cap |
 | `PAT-QUANT-01` | `1C` | `np.maximum(bar_r,-sl_d)`, `np.any`/`n>=500`, `cancel_all(None)`, `.pop()` `.env` leak, warmup ACI | `60/20/20` WF, causal prefix, per-symbol dual-cancel flatten, explicit `""` key blanking, `N_eval` disclosure |
 | `PAT-PACK-01` | `1D` | `-W error::...` PEP 517 miss, missing `package-data`, stale `NOTICE`, `.venv` in `.flake8` | `PYTHONWARNINGS=error`, `[tool.setuptools.package-data]`, `cargo metadata` `NOTICE`, `.venv` exclude (`sse v1.2.2`) |
-| `FALS-01..34` | `1D` | Silent `HEAD`, `"0 NULLs"`, `WD∩OOD`, PoW `200`, `GEMINI.md`, rural/HDPE, MOO, Figma, GPL/`.gha`, UDS/Nyquist, C++, pin, compaction/shrink, gate/C2PA/PII, `/xrelay`+`/teamwork` | `34` checks incl. `FALS-32..34` (Clean-Room, Gate/C2PA/PII, `/xrelay v2` & `BudgetExceeded`) (`1D`) |
+| `FALS-01..34` | `1D` | Silent `HEAD`, `"0 NULLs"`, `WD∩OOD`, PoW `200`, `GEMINI.md`, rural/HDPE, MOO, Figma, GPL/`.gha`, UDS/Nyquist, C++, pin, compaction/shrink, gate/C2PA/PII, `/xrelay`+`/teamwork` | `34` checks incl. `FALS-32..34` (Clean-Room, Gate/C2PA/PII, `/xrelay v2`, `--stage-map`, `OBS-07`) (`1D`) |
 | `GOV-01..11` | `1D` | Missing DCO `-s`, wrong base, bare `#1/#2`, `Sphinx -W`, nested-git, JOSS `<6mo`/AI-disc, forked manifests, unaudited lock | `11` org/SemVer/JOSS/pack/`7-Lens` gates + `26+1` PRs (`13 MERGED` [12 net], `2 OPEN`, `11 Closed`) |

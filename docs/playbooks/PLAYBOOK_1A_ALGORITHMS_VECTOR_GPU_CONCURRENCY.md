@@ -1,5 +1,7 @@
 # Tier 1A Playbook — Algorithms, Vectorization, GPU, Graph, Memory & MOO (`v3.7.0` — Public-Safe Edition)
 
+<!-- xsync:sanitized-edition reason="public-safe-redacted" -->
+
 > **Parent L1 Router Hub**: [COMPOUND_LEARNING_PLAYBOOK.md](../COMPOUND_LEARNING_PLAYBOOK.md) (`L1` Core Hub) • **Coverage**: `15` Patterns across `12` Prefix Families (`PAT-VEC-01..03`, `PAT-GPU-01`, `PAT-GRAPH-01..02`, `PAT-MEM-01`, `PAT-NUM-01`, `PAT-CONC-01`, `PAT-CACHE-01`, `PAT-PARITY-01`, `PAT-SEC-01`, `PAT-IO-01`, **`OPT-MOO-01`**, **`PAT-OPS-01`**).  
 > **Peer Shards**: [1B Spatial/CV/OCR/Agents](./PLAYBOOK_1B_SPATIAL_VISION_OCR_AGENTS.md) • [1C CAD/MCP/IoT/Quant](./PLAYBOOK_1C_CAD_MCP_WEB_IOT_QUANT.md) • [1D Falsification/Governance/OSS](./PLAYBOOK_1D_FALSIFICATION_GOVERNANCE_OSS_ROLLUP.md) • [1E Visual/Figma/Deck/Web UI](./PLAYBOOK_1E_VISUAL_PRESENTATION_FIGMA_UI.md)  
 > **Governance**: **Tier A Autonomous** via `/xlearn` + `/xsync` (`< 35,000 B` UTF-8 LF, Public-Safe Edition).

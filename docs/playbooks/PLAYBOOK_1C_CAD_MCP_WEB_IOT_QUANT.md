@@ -1,5 +1,7 @@
 # Tier 1C Playbook — Desktop CAD/GIS, PBR, MCP, IoT & Quant (`v3.7.0` — Public-Safe Edition)
 
+<!-- xsync:sanitized-edition reason="public-safe-redacted" -->
+
 > **Parent L1 Router Hub**: [COMPOUND_LEARNING_PLAYBOOK.md](../COMPOUND_LEARNING_PLAYBOOK.md) (`L1` Core Hub) • **Coverage**: `8` Patterns across `5` Prefix Families (`PAT-CAD-01..04`, `OPT-PBR-01`, `PAT-MCP-01`, `PAT-IOT-01`, `PAT-QUANT-01`).  
 > **Peer Shards**: [1A Algorithms/Vector/GPU/MOO](./PLAYBOOK_1A_ALGORITHMS_VECTOR_GPU_CONCURRENCY.md) • [1B Spatial/CV/OCR/Agents](./PLAYBOOK_1B_SPATIAL_VISION_OCR_AGENTS.md) • [1D Falsification/Governance/OSS](./PLAYBOOK_1D_FALSIFICATION_GOVERNANCE_OSS_ROLLUP.md) • [1E Visual/Figma/Deck/Web UI](./PLAYBOOK_1E_VISUAL_PRESENTATION_FIGMA_UI.md)  
 > **Governance**: **Tier A Autonomous** via `/xlearn` + `/xsync` (`< 35,000 B` UTF-8 LF, Public-Safe Edition).
