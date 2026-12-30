@@ -6,6 +6,8 @@ description: >
 
 # XOCR Document, Table & Spatial Drawing Engine (`/xocr` v2.4.0)
 
+> **v2.4.0 MIT Frozen Mirror & XOCR v3.0.0 Upgrade Pointer**: This bundled `agent-skills/skills/xocr/` skill remains frozen at **`v2.4.0` (`MIT License`)** inside `iscvlab/xboost`. Standalone **[`iscvlab/xocr`](https://github.com/iscvlab/xocr) `v3.0.0+`** adds the commercial-clean Apache PDFium backend (`--backend auto|apache|pymupdf` via `pypdfium2` + `apache_tables.py`) and is dual-licensed under **`GNU AGPL-3.0-or-later`** OR a **Commercial License** (ISCV | Isocurve Research Lab / Napat Phasundhiae); prior tags `<= v2.4.0` remain irrevocably `MIT`.
+
 High-throughput, zero-corruption PDF, table & architectural drawing extraction engine (`/xocr`, aliases `/ocr`, `/unlimited-ocr`) engineered for **zero-hang Stage 0 probing**, **5-profile execution (`auto`/`nano`/`edge`/`workstation`/`max`; CPU-safe zero-torch under `nano`/`edge`)**, **faux-bold & Thai glyph fidelity**, **CAD grid-bubble & callout graphs (`v2.4.0`)**, **drawing revision diffs**, **6-gate multi-page table stitching**, and **canonical `A1..D4` tiled OCR + `<10 ms` ROI sniping**.
 
 ---
