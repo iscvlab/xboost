@@ -2,7 +2,7 @@
 
 <!-- xsync:sanitized-edition reason="public-safe-redacted" -->
 
-> **Scope**: **Public-Safe `L1` Router Hub** of the **4-Tier [XBoost (`iscvlab/xboost`)](https://github.com/iscvlab/xboost) (`v3.8.0`) Cascade** (`16` `/x*` Skills) → **`5` `L2` Shards** (`docs/playbooks/PLAYBOOK_1A..1E_*.md`, `< 35 KB` LF): **`36` `PAT-*/OPT-*` / `27` Fam**, **`34` `FALS-01..34`**, **`11` `GOV-01..11`**, **`26+1` PRs (`13 MERGED` [12 net; `#1350` rev, `#1358/#1349` closed `2026-12-11`], `2 OPEN`, `1 Hold`, `11 Closed`)**.  
+> **Scope**: **Public-Safe `L1` Router Hub** of the **4-Tier [XBoost (`iscvlab/xboost`)](https://github.com/iscvlab/xboost) (`v3.8.0`) Cascade** (`16` `/x*` Skills) → **`5` `L2` Shards** (`docs/playbooks/PLAYBOOK_1A..1E_*.md`, `< 35 KB` LF): **`36` `PAT-*/OPT-*` / `27` Fam**, **`35` `FALS-01..35`**, **`11` `GOV-01..11`**, **`26+1` PRs (`14 MERGED` [13 net; `#1350` rev, `#1358/#1349` closed `2026-12-11`], `1 OPEN`, `1 Hold`, `11 Closed`)**.  
 > **Lifecycle**: **Stage 1** (`/xbrief` `L1`→`L2` or `/xlaya`) → **Stage 4** (`/xlearn` × `/xsync --federated`) • Optional opt-in Second Brain (`/xobsidian`).
 
 ---
@@ -19,7 +19,7 @@ flowchart TD
     W4["4. Pre-Flight Gate (/xpublish platform: pr)"]
     G1{"5. Empirical Gate (/xlearn)?"}
     T0["Tier 0: Universal Laws (deep_audit_protocol.md + universal_law_gates.md)"]
-    T1["Tier 1 L1 -> 5 L2 Shards: 36 PAT/OPT (1A-1D, 1E) + FALS-01..34 & GOV-01..11 (1D)"]
+    T1["Tier 1 L1 -> 5 L2 Shards: 36 PAT/OPT (1A-1D, 1E) + FALS-01..35 & GOV-01..11 (1D)"]
     T2A["2A: OSS & Ledger"]
     T2B["2B: Botanical & 3D"]
     T2C["2C: Quant & MOO"]
@@ -46,7 +46,7 @@ flowchart TD
 | Tier | Canonical Scope (Public-Safe Edition) | Gov | Role & Core Live Gate |
 | :--- | :--- | :---: | :--- |
 | **Tier 0 — Universal Laws** | [`deep_audit_protocol.md`](../skills/xboost/references/deep_audit_protocol.md) (`UL-01..UL-08`, `G1..G5`), [`universal_law_gates.md`](../skills/xcreate-skill/references/universal_law_gates.md) (`5-Gate` & `9-Point`), `skills/*/SKILL.md` (`v3.8.0`) | **Tier B** | `/xlearn` 5-Gate Sieve + Wave 2A Critic; zero domain leakage. |
-| **Tier 1 — `L1` + `5 L2`** | `docs/COMPOUND_LEARNING_PLAYBOOK.md` → `docs/playbooks/PLAYBOOK_1A..1E_*.md` | **Tier A** | `< 15 KB` `L1` hub + `< 35 KB` `L2` shards (`36 PAT-*/OPT-*`, `34 FALS`, `11 GOV`). |
+| **Tier 1 — `L1` + `5 L2`** | `docs/COMPOUND_LEARNING_PLAYBOOK.md` → `docs/playbooks/PLAYBOOK_1A..1E_*.md` | **Tier A** | `< 15 KB` `L1` hub + `< 35 KB` `L2` shards (`36 PAT-*/OPT-*`, `35 FALS`, `11 GOV`). |
 | **Tier 2A — OSS** | Upstream PR governance, deep-scan lifecycle & `26`-PR + `1`-Hold rollup (`PLAYBOOK_1D`) | **A / B** | Phases 0–7, `GOV-01..11`, `audit_engine.py --platform pr`. |
 | **Tier 2B — Botanical & 3D** | Empirical botanical database `NULL` preservation, allometry & procedural 4D PBR baking | **Tier A** | Zero fake imputation, pantropical allometry, seam-free 4D Clifford Torus PBR. |
 | **Tier 2C — Quant & MOO** | Walk-forward validation, dual-endpoint execution parity, MOO orthogonality & clean daemon sunset | **Tier A** | `60/20/20` WF, `OPT-MOO-01(b)/(c)`, per-symbol dual-cancel flatten, anti-respawn teardown. |
@@ -66,7 +66,7 @@ flowchart TD
 | **[`1A` — `PLAYBOOK_1A_ALGORITHMS_VECTOR_GPU_CONCURRENCY.md`](playbooks/PLAYBOOK_1A_ALGORITHMS_VECTOR_GPU_CONCURRENCY.md)** | `15` / `12` fam | Vector, GPU SoA/BVH, CSR/sweep-line, mem, num, conc, cache, tri-OS/SLURM, Bandit/Qt6, I/O, `OPT-MOO-01`, `PAT-OPS-01` |
 | **[`1B` — `PLAYBOOK_1B_SPATIAL_VISION_OCR_AGENTS.md`](playbooks/PLAYBOOK_1B_SPATIAL_VISION_OCR_AGENTS.md)** | `8` / `5` fam | GIS nodata/CRS/MAUP, `SAM 3`/CV/Gen-RGB, PyMuPDF/OCR, SQL `NULL`, SWE/ADK, prose/JSONL, 2-Tier SLM→LLM |
 | **[`1C` — `PLAYBOOK_1C_CAD_MCP_WEB_IOT_QUANT.md`](playbooks/PLAYBOOK_1C_CAD_MCP_WEB_IOT_QUANT.md)** | `8` / `5` fam | AutoCAD/Rhino/GH/Civil/Substratum, 4D PBR, CAD/GIS/COM/Adobe/Antigravity MCP, `BLE`, Quant |
-| **[`1D` — `PLAYBOOK_1D_FALSIFICATION_GOVERNANCE_OSS_ROLLUP.md`](playbooks/PLAYBOOK_1D_FALSIFICATION_GOVERNANCE_OSS_ROLLUP.md)** | `1` PAT / `34` FALS / `11` GOV / `26+1` | Falsification (`FALS-01..34`: Gate/C2PA + `/xrelay v2` & `/teamwork` drift), org/JOSS/pack/`7-Lens` gov (`GOV-01..11`), `PAT-PACK-01`, OSS |
+| **[`1D` — `PLAYBOOK_1D_FALSIFICATION_GOVERNANCE_OSS_ROLLUP.md`](playbooks/PLAYBOOK_1D_FALSIFICATION_GOVERNANCE_OSS_ROLLUP.md)** | `1` PAT / `35` FALS / `11` GOV / `26+1` | Falsification (`FALS-01..35`: Gate/C2PA, `/xrelay v2` & `vLLM` FP8 KV), org/JOSS/pack/`7-Lens` gov (`GOV-01..11`), `PAT-PACK-01`, OSS |
 | **[`1E` — `PLAYBOOK_1E_VISUAL_PRESENTATION_FIGMA_UI.md`](playbooks/PLAYBOOK_1E_VISUAL_PRESENTATION_FIGMA_UI.md)** | `4` / `4` fam | Figma Clean-Room/Slides/Gate (`FALS-32/33`), Default Track B `FL-01..11` (Projector Contrast + PPTX COM/PDF Parity), `F1–F6`/MAUP, Web |
 
 ### 2.2 Compact Quick-Trigger Directory (`36 PAT-*/OPT-*` across `27` Families)
@@ -91,7 +91,7 @@ flowchart TD
 | `PAT-GIS-01` | `1B` | `~(nodata(A) & nodata(B))`, GDAL 3 swap, `round(lon/0.1)`, parcel MAUP, DEM sans `D8` flow | `~(A\|B)`, `TRADITIONAL_GIS_ORDER`, `math.floor`, `useNoData=1`, natural-unit MAUP+`D8` thalweg check (`hydromt#1566`) |
 | `PAT-CV-01` | `1B` | `brightness<40`/`ExG>8`, `bs>1` BF16 drift, pre-carve remap, circular prompts | Planar Euler-1 `CanopyGIS v1.8.2` (`#184` `MERGED` `61e3e06`, `5,815t`, `Overlap=0`, `4.27 GiB`), CPU-offload hooks, clean public lineage |
 | `PAT-CV-02` | `1B` | `generateContent` JPEG RGB-seg, `max_working_side=512`, `Aligned` vs `Metric δ₁`, `seed` `400`, `~coverage` | `v1beta` PNG + `max_working_side=None`, exact `d(w±Δw)`, `edit_ROI&~fg`, offline cache, ToS no-distill (`arXiv:2604.20329`) |
-| `PAT-OCR-01` | `1B` | `<1800px` upscale, PUA/Sara-Am, lex `"10"<"2"`, CSV stitch drift | `xocr v2.4.0` (`7,587` LOC, natural grid, `--diff-with`, 6-gate stitch, `q_hat=0.2046`, `21/21`, `xerj#2925`) |
+| `PAT-OCR-01` | `1B` | `<1800px` upscale, PUA/Sara-Am, bare `fitz`, `vLLM` unscaled FP8 KV | `xocr v3.0.0 LIVE` (`--backend apache` `0 fitz`, `0.775×`, `AGPL/Comm`, `31/31`, `vLLM BF16 +51.13 pts`) |
 | `PAT-DATA-01` | `1B` | `!= 'Proprietary'`, `or 10.0`, temperate fallback in tropics, uncached `<f>` | Preserve `NULL`, pantropical allometry (`\|lat\|<23.5°`), `<f>↔<v>` + cycle guard + `CF0+NPV` (`WestFall_Allometries`) |
 | `PAT-AGENT-01` | `1B` | `.npz` anisotropy, `brotlicffi 1.2`, partial HF snapshot, `exec["stdout"]` | `xlaya v2.5.0` (`43/43`, `doc_drift.py`, commit/watchdog guards, `brotli 1.2.1+`, `encoder+tokenizer.json`) + `output or stdout` container guard |
 | `PAT-AGENT-02` | `1B` | Self-reviewed RFC, `splitlines()`, `BudgetExceeded`, `INLINE_DOLLAR_RE`, `.obsidian/*.json` | Paraphrase, iter JSONL, `/xrelay v2`+`/codex` (`-m`/`--effort`, `reuse_r1_codex_pass`), `--stage-map`, `OBS-07` |
@@ -109,5 +109,5 @@ flowchart TD
 | `PAT-IOT-01` | `1C` | `writeValueWithoutResponse` `0000feb1`, level `0xA1`, `AXP192` | 20-byte `writeValueWithResponse`, rising-edge `0xA0→0xA1`, init `AXP192` + `2200 µF` cap |
 | `PAT-QUANT-01` | `1C` | `np.maximum(bar_r,-sl_d)`, `np.any`/`n>=500`, `cancel_all(None)`, `.pop()` `.env` leak, warmup ACI | `60/20/20` WF, causal prefix, per-symbol dual-cancel flatten, explicit `""` key blanking, `N_eval` disclosure |
 | `PAT-PACK-01` | `1D` | `-W error::...` PEP 517 miss, missing `package-data`, stale `NOTICE`, `.venv` in `.flake8` | `PYTHONWARNINGS=error`, `[tool.setuptools.package-data]`, `cargo metadata` `NOTICE`, `.venv` exclude (`sse v1.2.2`) |
-| `FALS-01..34` | `1D` | Silent `HEAD`, `"0 NULLs"`, `WD∩OOD`, PoW `200`, `GEMINI.md`, rural/HDPE, MOO, Figma, GPL/`.gha`, UDS/Nyquist, C++, pin, compaction/shrink, gate/C2PA/PII, `/xrelay`+`/teamwork` | `34` checks incl. `FALS-32..34` (Clean-Room, Gate/C2PA/PII, `/xrelay v2`, `--stage-map`, `OBS-07`) (`1D`) |
-| `GOV-01..11` | `1D` | Missing DCO `-s`, wrong base, bare `#1/#2`, `Sphinx -W`, nested-git, JOSS `<6mo`/AI-disc, forked manifests, unaudited lock | `11` org/SemVer/JOSS/pack/`7-Lens` gates + `26+1` PRs (`13 MERGED` [12 net], `2 OPEN`, `11 Closed`) |
+| `FALS-01..35` | `1D` | Silent `HEAD`, `"0 NULLs"`, `WD∩OOD`, PoW `200`, `GEMINI.md`, rural/HDPE, MOO, Figma, GPL/dual-lic, UDS/Nyquist, C++, pin, compaction/shrink, gate/C2PA/PII, `/xrelay`, FP8 KV | `35` checks incl. `FALS-32..35` (Clean-Room, C2PA/PII, `/xrelay v2`, `vLLM` FP8 KV `-51.13 pts`) (`1D`) |
+| `GOV-01..11` | `1D` | Missing DCO `-s`, wrong base, bare `#1/#2`, `Sphinx -W`, nested-git, JOSS `<6mo`/AI-disc, forked manifests, unaudited lock | `11` org/SemVer/JOSS/pack/`7-Lens` gates + `26+1` PRs (`14 MERGED` [13 net], `1 OPEN`, `11 Closed`) |
