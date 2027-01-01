@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """
-laya_triage.py — 3-Stage System 1 → System 1.5 Semantic Triage, Adaptive Hardware Profile & Code-Graph Sieve Engine
-Part of the XBoost Agent Skill Framework (/xlaya v2.5.0).
+laya_triage.py / xsieve.triage — 3-Stage System 1 → System 1.5 Semantic Triage,
+Multi-Chunk Code-Graph Sieve (A1+MC), Entropy-Calibrated Selective Cascade & Conformal Engine.
+Part of XSieve v3.0.0 (formerly XLaya, MIT License).
 
 Architecture:
 - Stage 0 (Deterministic Chunker + Cross-Regime AST Code-Graph & Evolved Matrix Sieve):
@@ -50,7 +51,7 @@ from collections import Counter, OrderedDict
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple, Union
 
-__version__ = "2.5.0"
+__version__ = "3.0.0"
 
 
 def _ensure_utf8_stream(stream: Any) -> None:
@@ -136,6 +137,8 @@ SIEVE_FEATURE_NAMES = (
     "traceback_line_boost",
 )
 SIEVE_NEG_INDICES = frozenset({6})  # test_file_penalty is non-positive on the L1 simplex
+A1_CHANNEL_INDICES: Tuple[int, ...] = (0, 1, 2, 6, 7)
+VALID_SIEVE_MODES = frozenset({"legacy", "a1_mc", "cascade"})
 
 DEFAULT_SIEVE_GENOMES: Dict[str, Any] = {
     "schema_version": "2.4.0",
@@ -481,7 +484,11 @@ def _host_ram_gb() -> float:
 
 def _resolve_device(device: str = "auto") -> str:
     req = (device or "auto").strip().lower()
-    if req == "cpu" or os.environ.get("XLAYA_PROFILE", "").strip().lower() == "nano":
+    env_prof = (
+        os.environ.get("XSIEVE_PROFILE", "").strip().lower()
+        or os.environ.get("XLAYA_PROFILE", "").strip().lower()
+    )
+    if req == "cpu" or env_prof == "nano":
         return "cpu"
     try:
         import torch  # type: ignore
@@ -514,7 +521,10 @@ def _resolve_hardware_profile(
     """Resolve adaptive hardware envelope (--profile) and agent token/slot tier (--agent-tier)."""
     raw_prof = (profile or "").strip().lower()
     if not raw_prof or raw_prof == "auto":
-        env_prof = os.environ.get("XLAYA_PROFILE", "").strip().lower()
+        env_prof = (
+            os.environ.get("XSIEVE_PROFILE", "").strip().lower()
+            or os.environ.get("XLAYA_PROFILE", "").strip().lower()
+        )
         eff_prof = env_prof if env_prof else "auto"
     else:
         eff_prof = raw_prof
@@ -1080,6 +1090,19 @@ def _resolve_local_vega_snapshot(vega_model: str) -> Optional[str]:
         for cand in candidates:
             target = cand / subfolder if subfolder else cand
             if (target / "vega_config.json").is_file() and (target / "engine.safetensors").is_file():
+                try:
+                    cfg = json.loads((target / "vega_config.json").read_text(encoding="utf-8"))
+                except (OSError, ValueError, TypeError):
+                    continue
+                if not isinstance(cfg, dict):
+                    continue
+                if cfg.get("port"):
+                    if not (target / str(cfg["port"])).is_file():
+                        continue
+                    if not (target / str(cfg.get("raw_stats") or "stats.npz")).is_file():
+                        continue
+                if cfg.get("raw_stats") and not (target / str(cfg["raw_stats"])).is_file():
+                    continue
                 return str(target)
     except OSError as exc:
         print(f"[XLaya] Warning: could not scan Vega HF snapshots: {exc}", file=sys.stderr)
@@ -1101,6 +1124,32 @@ def _apply_vega_policy_state(agent: Any, policy_path: str) -> None:
         agent.calibration = None
         agent._novelty = None
         agent._xlaya_policy_path = ""
+
+
+def _load_vega_27b(laya_mod: Any, resolved_device: str) -> Any:
+    try:
+        from huggingface_hub import snapshot_download  # type: ignore
+
+        snap = snapshot_download(
+            "nandakishorm/vega-U",
+            allow_patterns=["config.json", "Qwen3.8-27B/*"],
+        )
+        sub = Path(snap) / "Qwen3.8-27B"
+        if (
+            (sub / "vega_config.json").is_file()
+            and (sub / "engine.safetensors").is_file()
+            and (sub / "port.safetensors").is_file()
+            and (sub / "stats.npz").is_file()
+        ):
+            return laya_mod.load(vegaml=str(sub), device=resolved_device)
+    except Exception as exc:
+        if _is_memory_exhaustion_error(exc):
+            raise
+    return laya_mod.VegaAgent(
+        vegaml="0.8b",
+        backbone="Qwen/Qwen3.8-27B",
+        device=resolved_device,
+    )
 
 
 def _load_vega_checkpoint(
@@ -1128,11 +1177,7 @@ def _load_vega_checkpoint(
             warnings.simplefilter("ignore", UserWarning)
             try:
                 if eff_model == "27b" and local_vega is None:
-                    agent = laya.load(
-                        vegaml="0.8b",
-                        backbone="Qwen/Qwen3.8-27B",
-                        device=resolved_device,
-                    )
+                    agent = _load_vega_27b(laya, resolved_device)
                 else:
                     agent = laya.load(vegaml=vega_target, device=resolved_device)
             except Exception as exc:
@@ -1148,11 +1193,7 @@ def _load_vega_checkpoint(
                     )
                     try:
                         if eff_model == "27b":
-                            agent = laya.load(
-                                vegaml="0.8b",
-                                backbone="Qwen/Qwen3.8-27B",
-                                device=resolved_device,
-                            )
+                            agent = _load_vega_27b(laya, resolved_device)
                         else:
                             agent = laya.load(vegaml=eff_model, device=resolved_device)
                     except Exception as retry_exc:
@@ -3862,7 +3903,7 @@ def _cosine_256d(va: Sequence[float], vb: Sequence[float]) -> float:
 
 
 def _span_iou(ch_a: Mapping[str, Any], ch_b: Mapping[str, Any]) -> float:
-    if ch_a.get("file") != ch_b.get("file"):
+    if (ch_a.get("file") or ch_a.get("repo_rel") or "") != (ch_b.get("file") or ch_b.get("repo_rel") or ""):
         return 0.0
     a0, a1 = int(ch_a.get("start_line", 1)), int(ch_a.get("end_line", 1))
     b0, b1 = int(ch_b.get("start_line", 1)), int(ch_b.get("end_line", 1))
@@ -4163,7 +4204,11 @@ def _prerank_repo_files(
     return ordered_t1 + rem_t2 + rem_other
 
 
-def _whiten_symbol_vectors(raw_map: Mapping[str, Any]) -> Tuple[Dict[str, List[float]], float]:
+def _whiten_symbol_vectors(
+    raw_map: Mapping[str, Any],
+    *,
+    allow_numpy: bool = True,
+) -> Tuple[Dict[str, List[float]], float]:
     """
     All-but-the-Mean + Top-4 Principal Component (6-step power iteration) whitening (F-02 / F-11):
     Collapses narrow-cone anisotropy (`rand_cos_p50 = 0.83..0.94 -> ~0.0`) and returns
@@ -4173,9 +4218,9 @@ def _whiten_symbol_vectors(raw_map: Mapping[str, Any]) -> Tuple[Dict[str, List[f
     if not keys:
         return {}, 0.15
 
-    # Fast numpy path when available (e.g. when loading .npz), with pure-Python fallback
-    np_mod = sys.modules.get("numpy")
-    if np_mod is None and len(keys) > 64:
+    # Fast numpy path when permitted & available (e.g. when loading .npz), with pure-Python fallback
+    np_mod = sys.modules.get("numpy") if allow_numpy else None
+    if allow_numpy and np_mod is None and len(keys) > 64:
         with contextlib.suppress(ImportError):
             import numpy as np_mod  # type: ignore
 
@@ -4339,41 +4384,25 @@ def _match_chunks_to_symbol_keys(
     return matched
 
 
-def extract_code_graph_features(
-    chunks: Sequence[Dict[str, Any]],
-    query: str,
-    *,
-    graph_path: Optional[Union[str, Path]] = None,
-    embeddings_path: Optional[Union[str, Path, Mapping[str, Any]]] = None,
-    out_stats: Optional[Dict[str, Any]] = None,
-) -> List[List[float]]:
-    """Compute the normalized [M x 8] cross-regime feature matrix F in [0, 1] across candidate chunks."""
+def _extract_a1_components(
+    chunks: Sequence[Mapping[str, Any]], query: str
+) -> Optional[Tuple[Any, ...]]:
+    """Compute normalized A1 channels {0,1,2,6,7} and shared lexical/AST indices."""
     m_len = len(chunks)
-    if m_len == 0:
-        return []
-    if not query.strip():
-        return [[0.0] * 8 for _ in range(m_len)]
+    if m_len == 0 or not query.strip():
+        return None
 
     q_low = query.lower()
-    q_tokens = _extract_lexical_tokens(query)
-    q_unique = list(dict.fromkeys(q_tokens))
+    q_unique = list(dict.fromkeys(_extract_lexical_tokens(query)))
     q_anchors = _extract_code_anchors(query)
     q_ident_stems: set[str] = set()
     for anc in q_anchors:
         q_ident_stems.add(anc)
-        for pt in _split_ident_parts(anc):
-            if pt not in STOPWORDS:
-                q_ident_stems.add(pt)
-    for qt in q_unique:
-        if len(qt) >= 4:
-            q_ident_stems.add(qt)
+        q_ident_stems.update(pt for pt in _split_ident_parts(anc) if pt not in STOPWORDS)
+    q_ident_stems.update(qt for qt in q_unique if len(qt) >= 4)
 
     q_wants_tests = any(w in q_low for w in ("pytest", "conftest", "unit test", "test_", "_test.py"))
-    # Exclude generic English "stream" so OOD prompts never trigger hallucinated async boosts
-    async_kws = (
-        "astream", "async", "await", "coroutine", "depends", "dependency",
-        "lifespan", "middleware", "asgi",
-    )
+    async_kws = ("astream", "async", "await", "coroutine", "depends", "dependency", "lifespan", "middleware", "asgi")
     q_wants_async = any(w in q_low for w in async_kws)
     q_exceptions = {m.group(1).lower() for m in _EXCEPTION_TOKEN_RE.finditer(query)}
     tb_refs: List[Tuple[str, Optional[int]]] = []
@@ -4387,22 +4416,19 @@ def extract_code_graph_features(
         if not any(cand_f == x[0] for x in tb_refs):
             tb_refs.append((cand_f, None))
 
-    # Pre-classify test & Tier-2 chunks first so max_bm normalization is strictly immune to test-echo crushing
     f_test: List[float] = []
     is_tier2_chunk: List[bool] = []
     for ch in chunks:
-        fpath_low = str(ch.get("file", "")).lower()
-        fname_low = str(ch.get("name", "")).lower()
+        fpath_val = str(ch.get("file") or ch.get("repo_rel") or "")
+        fpath_low = fpath_val.lower()
+        fname_low = str(ch.get("name") or Path(fpath_val).name).lower()
         ref_rel = str(ch.get("ref", "")).split("#", 1)[0]
-        is_test = (
-            fname_low.startswith("test_")
-            or fname_low.endswith("_test.py")
-            or any(mk in fpath_low for mk in _TEST_PATH_MARKERS)
+        is_test = fname_low.startswith("test_") or fname_low.endswith("_test.py") or any(
+            mk in fpath_low for mk in _TEST_PATH_MARKERS
         )
         f_test.append(1.0 if (is_test and not q_wants_tests) else 0.0)
         is_tier2_chunk.append(is_test or _is_tier2_aux_relpath(ref_rel))
 
-    # Pass 1: Sub-token counters (reused by both Feature 0 BM25 and Feature 5 pure-stdlib Corpus-IDF)
     doc_counters: List[Counter[str]] = []
     doc_lengths: List[int] = []
     df: Counter[str] = Counter()
@@ -4411,10 +4437,10 @@ def extract_code_graph_features(
         if isinstance(cached_lex, tuple) and len(cached_lex) == 2:
             cnt, dl = cached_lex
         else:
-            toks = _extract_lexical_tokens(ch["text"])
-            cnt = Counter(toks)
-            dl = max(1, len(toks))
-            ch["_lex_tokens"] = (cnt, dl)
+            toks = _extract_lexical_tokens(str(ch.get("text") or ""))
+            cnt, dl = Counter(toks), max(1, len(toks))
+            if isinstance(ch, dict):
+                ch["_lex_tokens"] = (cnt, dl)
         doc_counters.append(cnt)
         doc_lengths.append(dl)
         for qt in q_unique:
@@ -4435,44 +4461,35 @@ def extract_code_graph_features(
             if tf > 0:
                 sc += idfs[qt] * ((tf * (k1 + 1.0)) / (tf + k1 * (1.0 - b_param + b_param * (dl / avgdl))))
         raw_bm25.append(sc)
-
-        ch_low = ch["text"].lower()
+        ch_low = str(ch.get("text") or "").lower()
         ref_low = str(ch.get("ref", "")).lower()
-        anc_ratio = 0.0
-        if q_anchors:
-            exact_hits = sum(1 for a in q_anchors if a in ch_low or a in ref_low)
-            anc_ratio = min(1.0, exact_hits / max(1, len(q_anchors)))
-        stem_ratio = 0.0
-        if q_ident_stems:
-            stem_hits = sum(1 for st in q_ident_stems if st in cnt or st in ref_low)
-            stem_ratio = min(1.0, stem_hits / max(1, len(q_ident_stems)))
-        # Additive / non-exclusive fusion so 1 noisy backtick never zeroes structural stems (F-05)
-        if q_anchors:
-            f_ident.append(min(1.0, max(anc_ratio, 0.75 * stem_ratio)))
-        else:
-            f_ident.append(min(1.0, 0.85 * stem_ratio))
+        anc_ratio = (
+            min(1.0, sum(1 for a in q_anchors if a in ch_low or a in ref_low) / max(1, len(q_anchors)))
+            if q_anchors else 0.0
+        )
+        stem_ratio = (
+            min(1.0, sum(1 for st in q_ident_stems if st in cnt or st in ref_low) / max(1, len(q_ident_stems)))
+            if q_ident_stems else 0.0
+        )
+        f_ident.append(min(1.0, max(anc_ratio, 0.75 * stem_ratio) if q_anchors else 0.85 * stem_ratio))
 
     non_test_bm = [raw_bm25[i] for i in range(m_len) if f_test[i] < 0.5]
-    max_bm = max(non_test_bm) if non_test_bm else (max(raw_bm25) if raw_bm25 else 0.0)
-    bm_denom = max(max_bm, theo_max * 0.40, 1e-6)
+    bm_denom = max(max(non_test_bm) if non_test_bm else (max(raw_bm25) if raw_bm25 else 0.0), theo_max * 0.40, 1e-6)
     f_bm25 = [min(1.0, bm / bm_denom) if theo_max > 0 else 0.0 for bm in raw_bm25]
 
-    # Feature 2 (ast_enclosing_def) & Feature 7 (traceback_line_boost)
     f_ast: List[float] = []
     f_tb: List[float] = []
-
     sym_to_chunks: Dict[str, List[int]] = {}
     mod_to_chunks: Dict[str, List[int]] = {}
-
     for idx, ch in enumerate(chunks):
         meta = ch.get("_ast_meta") or {}
         defined = meta.get("defined_symbols") or []
         params = meta.get("param_and_ann_tokens") or []
         async_di = meta.get("async_or_di_symbols") or []
         exc_list = meta.get("raised_exceptions") or []
-        kind = meta.get("node_kind", "")
-
-        mod_stem = Path(str(ch.get("name", ""))).stem.lower()
+        fpath_val = str(ch.get("file") or ch.get("repo_rel") or "")
+        fname_val = str(ch.get("name") or Path(fpath_val).name)
+        mod_stem = Path(fname_val).stem.lower()
         if mod_stem and mod_stem != "__init__":
             mod_to_chunks.setdefault(mod_stem, []).append(idx)
         for d_sym in defined:
@@ -4482,35 +4499,67 @@ def extract_code_graph_features(
         ast_val = 0.0
         if defined and q_ident_stems:
             for d_sym in defined:
-                d_parts = set(_split_ident_parts(d_sym)) | {d_sym}
                 if d_sym in q_ident_stems:
                     ast_val = max(ast_val, 1.0)
-                elif d_parts & q_ident_stems:
+                elif (set(_split_ident_parts(d_sym)) | {d_sym}) & q_ident_stems:
                     ast_val = max(ast_val, 0.72)
         if ast_val < 0.70 and params and q_ident_stems:
             p_hits = sum(1 for p in params if p in q_ident_stems)
             if p_hits > 0:
                 ast_val = max(ast_val, min(0.70, 0.35 + 0.18 * p_hits))
-        if q_wants_async and (kind == "async_def" or async_di):
+        if q_wants_async and (meta.get("node_kind", "") == "async_def" or async_di):
             ast_val = min(1.0, ast_val + 0.25)
         f_ast.append(ast_val)
 
-        fpath_low = str(ch.get("file", "")).lower()
-        fname_low = str(ch.get("name", "")).lower()
+        fpath_low, fname_low = fpath_val.lower(), fname_val.lower()
+        s_ln, e_ln = int(ch.get("start_line", 1)), int(ch.get("end_line", 1))
+        ref_pfx = str(ch.get("ref", "")).split("#", 1)[0].lower()
         tb_val = 0.0
-        s_ln = int(ch.get("start_line", 1))
-        e_ln = int(ch.get("end_line", 1))
-        ref_prefix_low = str(ch.get("ref", "")).split("#", 1)[0].lower()
         for ref_f, ref_ln in tb_refs:
-            if fpath_low.endswith(ref_f) or ref_prefix_low.endswith(ref_f) or fname_low == ref_f:
-                if ref_ln is not None and (s_ln - 5) <= ref_ln <= (e_ln + 5):
-                    tb_val = max(tb_val, 1.0)
-                else:
-                    tb_val = max(tb_val, 0.75)
-        if tb_val < 0.55 and q_exceptions and exc_list:
-            if set(exc_list) & q_exceptions:
-                tb_val = max(tb_val, 0.55)
+            if fpath_low.endswith(ref_f) or ref_pfx.endswith(ref_f) or fname_low == ref_f:
+                tb_val = max(tb_val, 1.0 if (ref_ln is not None and (s_ln - 5) <= ref_ln <= (e_ln + 5)) else 0.75)
+        if tb_val < 0.55 and q_exceptions and exc_list and (set(exc_list) & q_exceptions):
+            tb_val = max(tb_val, 0.55)
         f_tb.append(tb_val)
+
+    return f_bm25, f_ident, f_ast, f_test, f_tb, doc_counters, sym_to_chunks, mod_to_chunks, is_tier2_chunk
+
+
+def extract_a1_features(chunks: Sequence[Mapping[str, Any]], query: str) -> List[List[float]]:
+    """Compute [M x 8] A1-only feature matrix retaining {0,1,2,6,7} and zeroing {3,4,5}."""
+    m_len = len(chunks)
+    if m_len == 0:
+        return []
+    comp = _extract_a1_components(chunks, query)
+    if comp is None:
+        return [[0.0] * 8 for _ in range(m_len)]
+    f_bm25, f_ident, f_ast, f_test, f_tb = comp[:5]
+    return [
+        [
+            round(f_bm25[i], 6), round(f_ident[i], 6), round(f_ast[i], 6),
+            0.0, 0.0, 0.0, round(f_test[i], 6), round(f_tb[i], 6),
+        ]
+        for i in range(m_len)
+    ]
+
+
+def extract_code_graph_features(
+    chunks: Sequence[Dict[str, Any]],
+    query: str,
+    *,
+    graph_path: Optional[Union[str, Path]] = None,
+    embeddings_path: Optional[Union[str, Path, Mapping[str, Any]]] = None,
+    out_stats: Optional[Dict[str, Any]] = None,
+    allow_numpy: bool = True,
+) -> List[List[float]]:
+    """Compute the normalized [M x 8] cross-regime feature matrix F in [0, 1] across candidate chunks."""
+    m_len = len(chunks)
+    if m_len == 0:
+        return []
+    comp = _extract_a1_components(chunks, query)
+    if comp is None:
+        return [[0.0] * 8 for _ in range(m_len)]
+    f_bm25, f_ident, f_ast, f_test, f_tb, doc_counters, sym_to_chunks, mod_to_chunks, is_tier2_chunk = comp
 
     # Build static AST 1-hop call/import graph (call_adj) & 2-hop async/Depends graph (async_adj),
     # keeping external NetworkX node_link_data graphs STRICTLY ISOLATED in ext_call_adj (F-01 / F-11)
@@ -4792,19 +4841,24 @@ def extract_code_graph_features(
             with contextlib.suppress(Exception):
                 raw_ext_embs = json.loads(ep.read_text(encoding="utf-8"))
         elif ep.is_file() and ep.suffix.lower() == ".npz":
-            try:
-                import numpy as _np  # type: ignore
-
-                with _np.load(str(ep), allow_pickle=False) as npz:
-                    npz_files = list(npz.files)
-                    if "refs" in npz_files and "vectors" in npz_files:
-                        refs_arr = [str(r) for r in npz["refs"].tolist()]
-                        vecs_arr = npz["vectors"]
-                        raw_ext_embs = {r: vecs_arr[k] for k, r in enumerate(refs_arr)}
-                    else:
-                        raw_ext_embs = {k: npz[k] for k in npz_files if getattr(npz[k], "ndim", 0) == 1}
-            except Exception:  # nosec B110
+            if not allow_numpy:
                 raw_ext_embs = None
+                if out_stats is not None:
+                    out_stats["npz_skipped_by_nano"] = True
+            else:
+                try:
+                    import numpy as _np  # type: ignore
+
+                    with _np.load(str(ep), allow_pickle=False) as npz:
+                        npz_files = list(npz.files)
+                        if "refs" in npz_files and "vectors" in npz_files:
+                            refs_arr = [str(r) for r in npz["refs"].tolist()]
+                            vecs_arr = npz["vectors"]
+                            raw_ext_embs = {r: vecs_arr[k] for k, r in enumerate(refs_arr)}
+                        else:
+                            raw_ext_embs = {k: npz[k] for k in npz_files if getattr(npz[k], "ndim", 0) == 1}
+                except Exception:  # nosec B110
+                    raw_ext_embs = None
 
     npz_matched_cnt = 0
     f_emb = list(f_5_tfidf)
@@ -4817,7 +4871,7 @@ def extract_code_graph_features(
                     npz_matched_cnt += 1
                     f_emb[i] = max(f_5_tfidf[i], _cosine_256d(q_vec, raw_ext_embs[rk]))
         elif top_seeds:
-            whitened_map, floor_c = _whiten_symbol_vectors(raw_ext_embs)
+            whitened_map, floor_c = _whiten_symbol_vectors(raw_ext_embs, allow_numpy=allow_numpy)
             matched_keys = _match_chunks_to_symbol_keys(chunks, list(whitened_map.keys()))
             npz_matched_cnt = sum(1 for mk in matched_keys if mk is not None)
             raw_npz = [0.0] * m_len
@@ -4935,6 +4989,223 @@ def apply_active_simplex_weights(
         w[6] if d == 6 else (max(0.0, w[d]) * float(m_avail[d]) * scale)
         for d in range(8)
     ]
+
+
+def _normalize_sieve_mode(sieve_mode: str) -> str:
+    sm = (sieve_mode or "legacy").strip().lower()
+    if sm not in VALID_SIEVE_MODES:
+        raise ValueError(f"Unsupported sieve_mode {sieve_mode!r}; expected {sorted(VALID_SIEVE_MODES)}.")
+    return sm
+
+
+def deduplicate_candidate_records(
+    records: Sequence[Mapping[str, Any]], *, id_key: str = "i", ref_key: str = "ref"
+) -> Tuple[List[Dict[str, Any]], int]:
+    """Deduplicate candidate dicts preserving first-seen order; fail closed on conflicts."""
+    seen: Dict[Any, Dict[str, Any]] = {}
+    deduped: List[Dict[str, Any]] = []
+    removed = 0
+    for idx, rec in enumerate(records):
+        rec_dict = dict(rec)
+        key = rec_dict[id_key] if (id_key in rec_dict and rec_dict[id_key] is not None) else rec_dict.get(ref_key)
+        if key is None:
+            deduped.append(rec_dict)
+            continue
+        if key in seen:
+            if rec_dict != seen[key]:
+                raise ValueError(f"Conflicting duplicate candidate record for key {key!r} at index {idx}.")
+            removed += 1
+            continue
+        seen[key] = rec_dict
+        deduped.append(rec_dict)
+    return deduped, removed
+
+
+def aggregate_multichunk_file_scores(
+    chunks: Sequence[Mapping[str, Any]], chunk_scores: Sequence[float],
+    *, beta: float = 0.25, file_key: str = "repo_rel"
+) -> List[Dict[str, Any]]:
+    """Aggregate chunk scores to file scores s_f = s_(1) + beta * max(0, s_(2))."""
+    if len(chunks) != len(chunk_scores):
+        raise ValueError(f"chunks ({len(chunks)}) and chunk_scores ({len(chunk_scores)}) length mismatch.")
+    by_file: Dict[str, List[Tuple[float, int]]] = {}
+    for idx, (ch, sc) in enumerate(zip(chunks, chunk_scores)):
+        by_file.setdefault(str(ch.get(file_key) or ch.get("file") or ""), []).append((float(sc), idx))
+    entries: List[Dict[str, Any]] = []
+    b_val = float(beta)
+    for fpath, pairs in by_file.items():
+        pairs.sort(key=lambda pair: (-pair[0], pair[1]))
+        s1, s2 = pairs[0][0], (pairs[1][0] if len(pairs) >= 2 else 0.0)
+        entries.append({
+            "file": fpath, "score": s1 + b_val * max(0.0, s2), "s1": s1, "s2": s2,
+            "best_chunk_idx": pairs[0][1], "chunk_indices": [p[1] for p in pairs],
+        })
+    entries.sort(key=lambda e: (-round(e["score"], 12), e["file"]))
+    return entries
+
+
+def compute_file_entropy_uncertainty(
+    file_entries: Sequence[Mapping[str, Any]], *, top_m: int = 12, temperature: float = 6.0
+) -> Dict[str, float]:
+    """Compute normalized top-M softmax entropy u_entropy in [0, 1] and p1_soft."""
+    top = list(file_entries[: max(0, int(top_m))])
+    m_eff = len(top)
+    if m_eff < 2:
+        return {"u_entropy": 0.0, "p1_soft": 1.0 if m_eff == 1 else 0.0}
+    scores = [float(e["score"]) for e in top]
+    s_max, temp = max(scores), float(temperature)
+    exps = [math.exp(max(-700.0, min(60.0, temp * (s - s_max)))) for s in scores]
+    z_sum = sum(exps) or 1.0
+    probs = [e / z_sum for e in exps]
+    u_ent = -sum(p * math.log(p) for p in probs if p > 0.0) / math.log(m_eff)
+    return {"u_entropy": max(0.0, min(1.0, u_ent)), "p1_soft": max(probs)}
+
+
+def _pop_zscores(vals: Sequence[float]) -> List[float]:
+    n = len(vals)
+    if n == 0:
+        return []
+    mu = sum(vals) / n
+    std = max(1e-9, math.sqrt(sum((v - mu) * (v - mu) for v in vals) / n))
+    return [(v - mu) / std for v in vals]
+
+
+def fuse_cpu_dense_file_scores(
+    cpu_file_entries: Sequence[Mapping[str, Any]],
+    dense_file_entries: Sequence[Mapping[str, Any]],
+    *,
+    chunks: Sequence[Mapping[str, Any]],
+    cpu_chunk_scores: Sequence[float],
+    dense_chunk_scores: Sequence[float],
+    alpha: float = 0.5,
+    file_key: str = "repo_rel",
+) -> List[Dict[str, Any]]:
+    """Population-Z-score hybrid fusion over CPU and dense file entries and chunk scores."""
+    if len(chunks) != len(cpu_chunk_scores) or len(chunks) != len(dense_chunk_scores):
+        raise ValueError("chunks, cpu_chunk_scores, and dense_chunk_scores must have equal length.")
+    cpu_map = {str(e["file"]): e for e in cpu_file_entries}
+    dense_map = {str(e["file"]): e for e in dense_file_entries}
+    all_files = sorted(set(cpu_map) | set(dense_map))
+    if not all_files:
+        return []
+    cpu_def = min((float(e["score"]) for e in cpu_file_entries), default=0.0)
+    dense_def = min((float(e["score"]) for e in dense_file_entries), default=0.0)
+    z_cpu = _pop_zscores([float(cpu_map[f]["score"]) if f in cpu_map else cpu_def for f in all_files])
+    z_dense = _pop_zscores([float(dense_map[f]["score"]) if f in dense_map else dense_def for f in all_files])
+    zc_ch = _pop_zscores([float(x) for x in cpu_chunk_scores])
+    zd_ch = _pop_zscores([float(x) for x in dense_chunk_scores])
+    a_val = float(alpha)
+    by_file: Dict[str, List[int]] = {}
+    for idx, ch in enumerate(chunks):
+        by_file.setdefault(str(ch.get(file_key) or ch.get("file") or ""), []).append(idx)
+    out: List[Dict[str, Any]] = []
+    for fpath, zc, zd in zip(all_files, z_cpu, z_dense):
+        cidxs = by_file.get(fpath, [])
+        if cidxs:
+            cidxs_sorted = sorted(cidxs, key=lambda idx: (-(a_val * zc_ch[idx] + (1.0 - a_val) * zd_ch[idx]), idx))
+            best_idx = cidxs_sorted[0]
+        else:
+            best_idx = int((cpu_map.get(fpath) or dense_map.get(fpath) or {}).get("best_chunk_idx", -1))
+            cidxs_sorted = [best_idx] if best_idx >= 0 else []
+        out.append({
+            "file": fpath, "score": a_val * zc + (1.0 - a_val) * zd,
+            "best_chunk_idx": best_idx, "chunk_indices": cidxs_sorted, "z_cpu": zc, "z_dense": zd,
+        })
+    out.sort(key=lambda e: (-round(e["score"], 12), e["file"]))
+    return out
+
+
+def select_xsieve_v3_slots(
+    chunks: Sequence[Mapping[str, Any]], file_entries: Sequence[Mapping[str, Any]],
+    *, top_k: int = 8, max_tokens: int = 4096, file_cap: int = 1
+) -> Tuple[List[int], int]:
+    """Select file-capped, token-walled slots over ranked file entries."""
+    eff_top_k, eff_max_tok, eff_cap = int(top_k), int(max_tokens), int(file_cap)
+    if not chunks or not file_entries or eff_top_k <= 0 or eff_max_tok <= 0 or eff_cap <= 0:
+        return [], 0
+    selected: List[int] = []
+    sel_set: set[int] = set()
+    used_tokens, n_chunks = 0, len(chunks)
+    for entry in file_entries:
+        if len(selected) >= eff_top_k:
+            break
+        raw_cands = entry.get("chunk_indices") if eff_cap > 1 else None
+        if raw_cands is None:
+            cand_idxs = [int(entry["best_chunk_idx"])] if entry.get("best_chunk_idx") is not None else []
+        else:
+            cand_idxs = [int(ci) for ci in raw_cands]
+        picked_for_file = 0
+        for idx in cand_idxs:
+            if len(selected) >= eff_top_k or picked_for_file >= eff_cap:
+                break
+            if idx < 0 or idx >= n_chunks or idx in sel_set:
+                continue
+            ch = chunks[idx]
+            if picked_for_file > 0 and any(_span_iou(ch, chunks[prev_i]) > 0.30 for prev_i in selected):
+                continue
+            tok = (
+                max(1, int(ch["est_tokens"]))
+                if ("est_tokens" in ch and ch.get("est_tokens") is not None and not ch.get("text"))
+                else _chunk_total_est_tokens(ch)
+            )
+            if not selected and tok > eff_max_tok:
+                tok = eff_max_tok
+            elif used_tokens + tok > eff_max_tok:
+                return selected, used_tokens
+            selected.append(idx)
+            sel_set.add(idx)
+            used_tokens += tok
+            picked_for_file += 1
+    return selected, used_tokens
+
+
+def select_xsieve_v3_depth_slots(
+    chunks: Sequence[Mapping[str, Any]], file_entries: Sequence[Mapping[str, Any]],
+    *, chunk_scores: Optional[Sequence[float]] = None,
+    depth_schedule: Sequence[int] = (3, 2, 1, 1, 1), top_k: int = 8, max_tokens: int = 4096
+) -> Tuple[List[int], int]:
+    """Allocate rank-weighted intra-file chunk depth (e.g. 3,2,1,1,1) within token wall."""
+    eff_top_k, eff_max_tok = int(top_k), int(max_tokens)
+    if not chunks or not file_entries or eff_top_k <= 0 or eff_max_tok <= 0:
+        return [], 0
+    sched = [max(1, int(c)) for c in depth_schedule] if depth_schedule else [1]
+    selected: List[int] = []
+    sel_set: set[int] = set()
+    used_tokens, n_chunks = 0, len(chunks)
+    for rank, entry in enumerate(file_entries):
+        if len(selected) >= eff_top_k:
+            break
+        cap = sched[rank] if rank < len(sched) else 1
+        raw_cands = entry.get("chunk_indices")
+        if raw_cands is None:
+            cand_idxs = [int(entry["best_chunk_idx"])] if entry.get("best_chunk_idx") is not None else []
+        else:
+            cand_idxs = [int(ci) for ci in raw_cands]
+            if chunk_scores is not None:
+                cand_idxs.sort(key=lambda i: (-float(chunk_scores[i]), i))
+        picked = 0
+        for idx in cand_idxs:
+            if len(selected) >= eff_top_k or picked >= cap:
+                break
+            if idx < 0 or idx >= n_chunks or idx in sel_set:
+                continue
+            ch = chunks[idx]
+            if picked > 0 and any(_span_iou(ch, chunks[prev_i]) > 0.30 for prev_i in selected):
+                continue
+            tok = (
+                max(1, int(ch["est_tokens"]))
+                if ("est_tokens" in ch and ch.get("est_tokens") is not None and not ch.get("text"))
+                else _chunk_total_est_tokens(ch)
+            )
+            if not selected and tok > eff_max_tok:
+                tok = eff_max_tok
+            elif used_tokens + tok > eff_max_tok:
+                continue
+            selected.append(idx)
+            sel_set.add(idx)
+            used_tokens += tok
+            picked += 1
+    return selected, used_tokens
 
 
 def _chunk_total_est_tokens(ch: Mapping[str, Any]) -> int:
@@ -5199,8 +5470,14 @@ def _run_sieve_on_chunks(
     max_tokens: Optional[int] = None,
     dedup_mirrors: bool = True,
     scan_root: Optional[Path] = None,
+    sieve_mode: str = "legacy",
+    mc_beta: float = 0.25,
+    file_cap: int = 1,
+    cascade_threshold: Optional[float] = None,
+    allow_numpy: bool = True,
 ) -> Dict[str, Any]:
     """Single-Source-of-Truth conformal sieve execution shared across file, in-memory, and triage entrypoints."""
+    eff_sieve_mode = _normalize_sieve_mode(sieve_mode)
     norm_tier = (agent_tier or "e4b-sniper").strip().lower()
     if norm_tier == "auto":
         norm_tier = "e4b-sniper"
@@ -5209,41 +5486,58 @@ def _run_sieve_on_chunks(
 
     genomes_bundle, genome_source = load_sieve_genomes(sieve_weights)
     if "w_core" in genomes_bundle:
-        active_key = "custom_inline"
-        genome_cfg = dict(genomes_bundle)
+        active_key, genome_cfg = "custom_inline", dict(genomes_bundle)
     else:
-        active_key = genome_key if genome_key else ("31b_deep" if norm_tier == "31b-deep" else "e4b_sniper_distilled")
+        if genome_key:
+            active_key = genome_key
+        elif eff_sieve_mode != "legacy":
+            active_key = "31b_deep" if "31b_deep" in genomes_bundle else "e4b_sniper_distilled"
+        else:
+            active_key = "31b_deep" if norm_tier == "31b-deep" else "e4b_sniper_distilled"
         if active_key not in genomes_bundle:
             raise ValueError(f"Genome key {active_key!r} not found in {list(genomes_bundle.keys())}.")
         genome_cfg = dict(genomes_bundle[active_key])
         if "gamma_max" not in genome_cfg and "gamma_max" in genomes_bundle:
             genome_cfg["gamma_max"] = genomes_bundle["gamma_max"]
 
-    eff_graph_path = _auto_discover_sidecar_path(graph_path, scan_root, ".json")
-    eff_emb_path = _auto_discover_sidecar_path(embeddings_path, scan_root, ".npz")
-
     ext_stats: Dict[str, Any] = {}
-    feat_matrix = extract_code_graph_features(
-        chunks,
-        query,
-        graph_path=eff_graph_path if not isinstance(eff_graph_path, Mapping) else None,
-        embeddings_path=eff_emb_path,
-        out_stats=ext_stats,
-    )
-    m_avail = compute_channel_availability(chunks, feat_matrix)
-    eff_budget = int(
-        max_tokens if max_tokens is not None and max_tokens > 0 else genome_cfg.get("token_budget", 800)
-    )
-    sel_idxs, core_scores, probs, raw_used_tokens = _select_sieve_slots(
-        chunks,
-        feat_matrix,
-        genome_cfg,
-        agent_tier=norm_tier,
-        top_k=top_k,
-        max_tokens=eff_budget,
-        m_avail=m_avail,
-        dedup_mirrors=dedup_mirrors,
-    )
+    xsieve_unc: Optional[Dict[str, float]] = None
+    if eff_sieve_mode == "legacy":
+        eff_graph_path = _auto_discover_sidecar_path(graph_path, scan_root, ".json")
+        eff_emb_path = _auto_discover_sidecar_path(embeddings_path, scan_root, ".npz")
+        feat_matrix = extract_code_graph_features(
+            chunks, query,
+            graph_path=eff_graph_path if not isinstance(eff_graph_path, Mapping) else None,
+            embeddings_path=eff_emb_path, out_stats=ext_stats,
+            allow_numpy=allow_numpy,
+        )
+        m_avail = compute_channel_availability(chunks, feat_matrix)
+        eff_budget = int(
+            max_tokens if max_tokens is not None and max_tokens > 0 else genome_cfg.get("token_budget", 800)
+        )
+        sel_idxs, core_scores, probs, raw_used_tokens = _select_sieve_slots(
+            chunks, feat_matrix, genome_cfg, agent_tier=norm_tier,
+            top_k=top_k, max_tokens=eff_budget, m_avail=m_avail, dedup_mirrors=dedup_mirrors,
+        )
+    else:
+        feat_matrix = extract_a1_features(chunks, query)
+        m_avail = compute_channel_availability(chunks, feat_matrix)
+        w_static = project_sieve_weights_simplex(genome_cfg["w_core"])
+        w_core = apply_active_simplex_weights(
+            genome_cfg["w_core"], m_avail, gamma_max=float(genome_cfg.get("gamma_max", 1.45))
+        )
+        platt_t = max(1e-4, float(genome_cfg.get("platt_T", 1.2)))
+        platt_b = float(genome_cfg.get("platt_b", -0.5435))
+        core_scores = [sum(row[d] * w_core[d] for d in range(8)) for row in feat_matrix]
+        static_scores = [sum(row[d] * w_static[d] for d in range(8)) for row in feat_matrix]
+        probs = [_platt_prob(0.35 * c + 0.65 * s, platt_t, platt_b) for c, s in zip(core_scores, static_scores)]
+        file_entries = aggregate_multichunk_file_scores(chunks, core_scores, beta=mc_beta, file_key="repo_rel")
+        xsieve_unc = compute_file_entropy_uncertainty(file_entries, top_m=12, temperature=6.0)
+        eff_top_k = int(top_k) if (top_k is not None and top_k > 0) else 8
+        eff_budget = int(max_tokens) if (max_tokens is not None and max_tokens > 0) else 4096
+        sel_idxs, raw_used_tokens = select_xsieve_v3_slots(
+            chunks, file_entries, top_k=eff_top_k, max_tokens=eff_budget, file_cap=file_cap
+        )
 
     q_hat = float(genome_cfg.get("conformal_q_hat", DEFAULT_CONFORMAL_Q_HAT))
     top1_prob = probs[sel_idxs[0]] if sel_idxs else 0.0
@@ -5312,6 +5606,25 @@ def _run_sieve_on_chunks(
             "m_avail": [round(x, 4) for x in m_avail],
             "external_graph_edges_matched": int(ext_stats.get("external_graph_edges_matched", 0)),
             "npz_symbols_matched": int(ext_stats.get("npz_symbols_matched", 0)),
+            **(
+                {
+                    "sieve_mode": eff_sieve_mode,
+                    "mc_beta": float(mc_beta),
+                    "file_cap": int(file_cap),
+                    "u_entropy": round(float(xsieve_unc["u_entropy"]), 6),
+                    "p1_soft": round(float(xsieve_unc["p1_soft"]), 6),
+                    "cascade_escalated": (
+                        False if eff_sieve_mode == "a1_mc"
+                        else bool(
+                            xsieve_unc["u_entropy"] >= (
+                                float(cascade_threshold) if cascade_threshold is not None else 0.964
+                            )
+                        )
+                    ),
+                    "cascade_threshold": round(float(cascade_threshold) if cascade_threshold is not None else 0.964, 6),
+                }
+                if xsieve_unc is not None else {}
+            ),
         },
     }
 
@@ -5328,6 +5641,11 @@ def sieve_chunks(
     top_k: Optional[int] = None,
     max_tokens: Optional[int] = None,
     dedup_mirrors: bool = True,
+    sieve_mode: str = "legacy",
+    mc_beta: float = 0.25,
+    file_cap: int = 1,
+    cascade_threshold: Optional[float] = None,
+    allow_numpy: bool = True,
 ) -> Dict[str, Any]:
     """Zero-disk in-memory sieve entrypoint for pre-chunked spans."""
     t0 = time.perf_counter()
@@ -5358,6 +5676,8 @@ def sieve_chunks(
         max_tokens=max_tokens,
         dedup_mirrors=dedup_mirrors,
         scan_root=None,
+        sieve_mode=sieve_mode, mc_beta=mc_beta, file_cap=file_cap,
+        cascade_threshold=cascade_threshold, allow_numpy=allow_numpy,
     )
     meta = dict(sv["meta"])
     meta["files_scanned"] = len({str(c.get("file", "")) for c in norm_chunks})
@@ -5413,9 +5733,15 @@ def sieve_code_graph(
     max_files: Optional[int] = None,
     dedup_mirrors: bool = True,
     pattern: str = CODE_PATTERN,
+    sieve_mode: str = "legacy",
+    mc_beta: float = 0.25,
+    file_cap: int = 1,
+    cascade_threshold: Optional[float] = None,
+    allow_numpy: bool = True,
 ) -> Dict[str, Any]:
     """Run zero-torch Stage 0+ AST & cross-regime matrix sieve with Slot-1 calibrated conformal abstention."""
     t0 = time.perf_counter()
+    eff_sieve_mode = _normalize_sieve_mode(sieve_mode)
     str_paths = [str(p) for p in paths]
     stat_map: Dict[Path, Tuple[int, int]] = {}
     files, scan_root = collect_target_files(str_paths, pattern=pattern, stat_map=stat_map)
@@ -5428,6 +5754,8 @@ def sieve_code_graph(
     warm_cache = bool(probe_files and warm_hits >= min(10, len(probe_files)))
     if max_files is not None and max_files > 0:
         max_file_scan = min(len(files), int(max_files))
+    elif eff_sieve_mode in ("a1_mc", "cascade"):
+        max_file_scan = len(files)
     else:
         max_file_scan = (
             (128 if len(files) > 150 else len(files))
@@ -5468,6 +5796,8 @@ def sieve_code_graph(
         max_tokens=max_tokens,
         dedup_mirrors=dedup_mirrors,
         scan_root=scan_root,
+        sieve_mode=eff_sieve_mode, mc_beta=mc_beta, file_cap=file_cap,
+        cascade_threshold=cascade_threshold, allow_numpy=allow_numpy,
     )
     meta = dict(sv["meta"])
     meta["files_scanned"] = len(files)
@@ -6714,9 +7044,15 @@ def run_triage(
     graph_path: Optional[str] = None,
     embeddings_path: Optional[str] = None,
     resident_cache: bool = True,
+    sieve_mode: str = "legacy",
+    mc_beta: float = 0.25,
+    file_cap: int = 1,
+    cascade_threshold: Optional[float] = None,
+    allow_numpy: bool = True,
 ) -> Dict[str, Any]:
     """Execute the full 3-stage Stage 0 → Stage 1 → Stage 2 semantic triage cascade."""
     t0 = time.perf_counter()
+    eff_sieve_mode = _normalize_sieve_mode(sieve_mode)
 
     if mode not in VALID_MODES:
         raise ValueError(f"Unsupported mode {mode!r}; expected one of {sorted(VALID_MODES)}.")
@@ -6766,12 +7102,25 @@ def run_triage(
         isinstance(sieve_weights, Mapping) or bool(str(sieve_weights).strip())
     )
     eff_pattern = pattern
+
+    def _xsieve_meta_fields(sv_meta: Optional[Mapping[str, Any]] = None) -> Dict[str, Any]:
+        if eff_sieve_mode == "legacy":
+            return {}
+        eff_th = round(float(cascade_threshold) if cascade_threshold is not None else 0.964, 6)
+        out_m: Dict[str, Any] = {
+            "sieve_mode": eff_sieve_mode, "mc_beta": float(mc_beta), "file_cap": int(file_cap),
+            "u_entropy": sv_meta["u_entropy"] if sv_meta else 0.0,
+            "p1_soft": sv_meta["p1_soft"] if sv_meta else 0.0,
+            "cascade_escalated": bool(sv_meta["cascade_escalated"]) if sv_meta else False,
+            "cascade_threshold": sv_meta["cascade_threshold"] if sv_meta else eff_th,
+        }
+        if hw["profile"] == "nano" and eff_sieve_mode == "cascade":
+            out_m["cascade_escalated"], out_m["cascade_blocked_by_nano"] = False, True
+        return out_m
+
     if pattern == DEFAULT_PATTERN and (
-        hw["agent_tier_explicit"]
-        or hw["profile"] == "nano"
-        or mode == "shortlist"
-        or rubric_preset == "code_audit"
-        or has_sieve_arg
+        hw["agent_tier_explicit"] or hw["profile"] == "nano" or mode == "shortlist"
+        or rubric_preset == "code_audit" or has_sieve_arg or eff_sieve_mode != "legacy"
     ):
         eff_pattern = CODE_PATTERN
 
@@ -6801,6 +7150,7 @@ def run_triage(
                 "truncated_chunks": 0,
                 "vega_escalated": 0,
                 "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 2),
+                **_xsieve_meta_fields(),
             },
             "results": [],
         }
@@ -6853,6 +7203,7 @@ def run_triage(
                 "truncated_chunks": truncated_chunks,
                 "vega_escalated": 0,
                 "elapsed_ms": round((time.perf_counter() - t0) * 1000.0, 2),
+                **_xsieve_meta_fields(),
             },
             "results": [],
         }
@@ -6907,25 +7258,23 @@ def run_triage(
                 sel_top = top_k
             elif thorough:
                 sel_top = max(20, hw["default_top_k"])
-            elif hw["agent_tier_explicit"] or hw["profile"] == "nano":
-                sel_top = hw["default_top_k"]
+            elif eff_sieve_mode != "legacy":
+                sel_top = 8
             else:
-                sel_top = 10
+                sel_top = hw["default_top_k"] if (hw["agent_tier_explicit"] or hw["profile"] == "nano") else 10
             sel_bud = (
-                hw["token_budget"]
-                if (not thorough and (hw["agent_tier_explicit"] or hw["profile"] == "nano"))
-                else 100000
+                100000 if thorough else (
+                    (4096 if not hw["agent_tier_explicit"] else hw["token_budget"])
+                    if eff_sieve_mode != "legacy"
+                    else (hw["token_budget"] if (hw["agent_tier_explicit"] or hw["profile"] == "nano") else 100000)
+                )
             )
             sv0 = _run_sieve_on_chunks(
-                all_chunks,
-                query,
-                agent_tier=hw["agent_tier"],
-                sieve_weights=sieve_weights,
-                graph_path=graph_path,
-                embeddings_path=embeddings_path,
-                top_k=sel_top,
-                max_tokens=sel_bud,
-                scan_root=scan_root,
+                all_chunks, query, agent_tier=hw["agent_tier"], sieve_weights=sieve_weights,
+                graph_path=graph_path, embeddings_path=embeddings_path, top_k=sel_top,
+                max_tokens=sel_bud, scan_root=scan_root, sieve_mode=eff_sieve_mode,
+                mc_beta=mc_beta, file_cap=file_cap, cascade_threshold=cascade_threshold,
+                allow_numpy=(allow_numpy and hw["profile"] != "nano"),
             )
             sel_idxs = sv0["sel_idxs"]
             core_sc = sv0["core_scores"]
@@ -6943,6 +7292,7 @@ def run_triage(
                 "m_avail": sv0_meta["m_avail"],
                 "external_graph_edges_matched": sv0_meta["external_graph_edges_matched"],
                 "npz_symbols_matched": sv0_meta["npz_symbols_matched"],
+                **_xsieve_meta_fields(sv0_meta),
             }
             sel_rank = {idx: pos for pos, idx in enumerate(sel_idxs)}
             enriched = []
@@ -6977,9 +7327,8 @@ def run_triage(
                 )
                 enriched.append(item)
             if (
-                not thorough
-                and (top_k is None or top_k > 0)
-                and (hw["agent_tier_explicit"] or hw["profile"] == "nano")
+                not thorough and (top_k is None or top_k > 0)
+                and (hw["agent_tier_explicit"] or hw["profile"] == "nano" or eff_sieve_mode != "legacy")
             ):
                 top_k = len(sel_idxs)
         else:
@@ -7038,7 +7387,7 @@ def run_triage(
             meta["degraded_reason"] = (
                 "stage0_nano_no_nli" if is_explicit_nano else "laya_unavailable_lexical_fallback"
             )
-        meta.update(sieve_meta_extra)
+        meta.update(sieve_meta_extra if sieve_meta_extra else _xsieve_meta_fields())
         if prefiltered_from is not None:
             meta["lexical_prefiltered_from"] = prefiltered_from
     else:
@@ -7335,18 +7684,17 @@ def run_triage(
         if prefiltered_from is not None:
             meta["lexical_prefiltered_from"] = prefiltered_from
 
-        if mode == "shortlist" and (hw["agent_tier_explicit"] or has_sieve_arg):
-            sel_top = top_k if (top_k is not None and top_k > 0) else hw["default_top_k"]
+        if mode == "shortlist" and (hw["agent_tier_explicit"] or has_sieve_arg or eff_sieve_mode != "legacy"):
+            sel_top = (
+                top_k if (top_k is not None and top_k > 0)
+                else (8 if eff_sieve_mode != "legacy" else hw["default_top_k"])
+            )
+            eff_budget = 4096 if (eff_sieve_mode != "legacy" and not hw["agent_tier_explicit"]) else hw["token_budget"]
             sv1 = _run_sieve_on_chunks(
-                all_chunks,
-                query,
-                agent_tier=hw["agent_tier"],
-                sieve_weights=sieve_weights,
-                graph_path=graph_path,
-                embeddings_path=embeddings_path,
-                top_k=sel_top,
-                max_tokens=hw["token_budget"],
-                scan_root=scan_root,
+                all_chunks, query, agent_tier=hw["agent_tier"], sieve_weights=sieve_weights,
+                graph_path=graph_path, embeddings_path=embeddings_path, top_k=sel_top,
+                max_tokens=eff_budget, scan_root=scan_root, sieve_mode=eff_sieve_mode,
+                mc_beta=mc_beta, file_cap=file_cap, cascade_threshold=cascade_threshold,
             )
             sel_idxs = sv1["sel_idxs"]
             core_sc = sv1["core_scores"]
@@ -7384,8 +7732,11 @@ def run_triage(
             meta["m_avail"] = sv1_meta["m_avail"]
             meta["external_graph_edges_matched"] = sv1_meta["external_graph_edges_matched"]
             meta["npz_symbols_matched"] = sv1_meta["npz_symbols_matched"]
-            if top_k is None or (top_k > 0 and hw["agent_tier_explicit"]):
+            meta.update(_xsieve_meta_fields(sv1_meta))
+            if top_k is None or (top_k > 0 and (hw["agent_tier_explicit"] or eff_sieve_mode != "legacy")):
                 top_k = len(sel_idxs)
+        elif eff_sieve_mode != "legacy":
+            meta.update(_xsieve_meta_fields())
 
     # Mode-specific sorting (preserve selected_slot order strictly above non-selected items)
     if mode == "shortlist":
@@ -8008,7 +8359,7 @@ def _print_human_report(payload: Dict[str, Any], args: argparse.Namespace) -> No
     profile_part = f" | profile={meta.get('profile')}" if meta.get("profile") else ""
     tier_part = f" | tier={meta.get('agent_tier')}" if meta.get("agent_tier") else ""
     print(
-        f"[XLaya v{__version__}] model={meta.get('model')} | device={meta.get('device')}"
+        f"[XSieve v{__version__}] model={meta.get('model')} | device={meta.get('device')}"
         f"{profile_part}{tier_part} "
         f"| route={meta.get('language_route')} | mode={args.mode}{thorough_part} "
         f"| files={meta.get('files_scanned')} | chunks={meta.get('chunks_evaluated')}{vega_part} "
@@ -8086,7 +8437,7 @@ def _print_human_report(payload: Dict[str, Any], args: argparse.Namespace) -> No
 def build_arg_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description=(
-            "XBoost /xlaya v2.5.0 — 5-Tier Hardware-Adaptive System 1 → System 1.5 "
+            "XSieve v3.0.0 (formerly XLaya) — 5-Tier Hardware-Adaptive System 1 → System 1.5 "
             "Triage & Cross-Regime Code-Graph Sieve Engine"
         )
     )
@@ -8150,6 +8501,14 @@ def build_arg_parser() -> argparse.ArgumentParser:
         default="",
         help="Optional path to evolved JSON sieve_genomes.json policy file",
     )
+    parser.add_argument("--sieve-mode", choices=["legacy", "a1_mc", "cascade"], default="legacy",
+                        help="Code-graph sieve scoring mode: legacy (default), a1_mc, or cascade")
+    parser.add_argument("--mc-beta", type=float, default=0.25,
+                        help="Multi-chunk file aggregation bonus weight beta (default: 0.25)")
+    parser.add_argument("--file-cap", type=int, default=1,
+                        help="Maximum chunks selected per file in a1_mc/cascade mode (default: 1)")
+    parser.add_argument("--cascade-threshold", type=float, default=None,
+                        help="File-entropy escalation threshold for cascade mode (default: 0.964)")
     parser.add_argument(
         "--tools-file",
         default="",
@@ -8353,6 +8712,18 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         return 0 if gate_res.get("ok") else 1
 
     if args.fit_rows:
+        hw_fit = _resolve_hardware_profile(
+            profile=args.profile,
+            agent_tier=args.agent_tier,
+            device=args.device,
+            probe_hardware=False,
+        )
+        if hw_fit["profile"] == "nano":
+            print(
+                "[XSieve Error] --fit-rows requires a neural profile (not --profile nano).",
+                file=sys.stderr,
+            )
+            return 2
         if not args.policy_path:
             print("[XLaya Error] --fit-rows requires --policy-path to persist the policy bundle.", file=sys.stderr)
             return 2
@@ -8476,10 +8847,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             policy_path=args.policy_path or None,
             profile=args.profile,
             agent_tier=args.agent_tier,
-            sieve_weights=args.sieve_weights or None,
-            graph_path=args.graph_path or None,
-            embeddings_path=args.embeddings_path or None,
-            resident_cache=False,
+            sieve_weights=args.sieve_weights or None, graph_path=args.graph_path or None,
+            embeddings_path=args.embeddings_path or None, resident_cache=False,
+            sieve_mode=args.sieve_mode, mc_beta=args.mc_beta, file_cap=args.file_cap,
+            cascade_threshold=args.cascade_threshold,
         )
     except ValueError as exc:
         print(f"[XLaya Error] {exc}", file=sys.stderr)

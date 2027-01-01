@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""XLaya v2.5 Tier 0 doc auditor: deterministic doc-vs-code drift and spec-readiness signals.
+"""XSieve v3.0 Tier 0 doc auditor: deterministic doc-vs-code drift and spec-readiness signals.
 
 Zero model calls (`output_tokens: 0`), stdlib only. Two modes:
 
@@ -25,7 +25,7 @@ import re  # noqa: E402
 import tempfile  # noqa: E402
 from pathlib import Path  # noqa: E402
 
-__version__ = "2.5.0"
+__version__ = "3.0.0"
 
 SKIP_DIRS = {".git", "node_modules", "__pycache__", ".venv", "venv", "dist", "build", ".obsidian"}
 FILE_EXTS = "py|md|json|jsonl|ps1|sh|cs|toml|yaml|yml|txt|js|ts|csv|cfg|ini|html"
@@ -373,7 +373,7 @@ def run_self_test() -> bool:
 def main() -> int:
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
-    parser = argparse.ArgumentParser(description="XLaya v2.5 Tier 0 doc-vs-code drift and spec-readiness auditor")
+    parser = argparse.ArgumentParser(description="XSieve v3.0 Tier 0 doc-vs-code drift and spec-readiness auditor")
     parser.add_argument("root", nargs="?", default=".", help="Repository root (or a single .md file)")
     parser.add_argument("--mode", choices=["doc_drift", "spec_readiness"], default="doc_drift")
     parser.add_argument("--docs", default="**/*.md", help="Glob (relative to root) selecting Markdown docs")

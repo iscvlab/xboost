@@ -52,7 +52,7 @@ flowchart TD
 | **Tier 2C — Quant & MOO** | Walk-forward validation, dual-endpoint execution parity, MOO orthogonality & clean daemon sunset | **Tier A** | `60/20/20` WF, `OPT-MOO-01(b)/(c)`, per-symbol dual-cancel flatten, anti-respawn teardown. |
 | **Tier 2D & 3A–3C** | [`iscvlab/environmental-simulation`](https://github.com/iscvlab/environmental-simulation) shared 3D/BVH core → **3A (`Wind LBM`)**, **3B (`Acoustics`)**, **3C (`Solar/SVF`)** | **Tier A** | Pull-stream SoA `D3Q19` LBM, `ISO 9613-2` acoustics, `CIE 171:2006` solar/SVF, Thermal/IPC. |
 | **Tier 2E — `CanopyGIS` CV** | [`iscvlab/CanopyGIS`](https://github.com/iscvlab/CanopyGIS) (`v1.8.2 LIVE` @ `43ea7a4`, `main @ c43c798`) × [`weecology/MillionTrees#184`](https://github.com/weecology/MillionTrees/pull/184) (`MERGED` `61e3e06`) | **Tier A** | `5,815` tile evals / `458,851` crowns, `Overlap=0`, `Euler=1`, `4.27 GiB` VRAM, OOD `F1 0.744`. |
-| **Tier 2F — `XLaya` & SWE** | [`iscvlab/xlaya`](https://github.com/iscvlab/xlaya) (`v2.5.0 LIVE`, **`43/43` pytest**) | **Tier A** | 5-profile (`nano`→`max`), 8D AST/DI simplex, `OPT-MOO-01` (`79.07%` Kaggle, `78.72%` SWE). |
+| **Tier 2F — `XSieve` & SWE** | [`iscvlab/xsieve`](https://github.com/iscvlab/xsieve) (`v3.0.0 PREPARED`, `xlaya-mcp v2.5.0 LIVE`, **`66/66`**) | **Tier A** | `A1+MC` (`78.81%`), LORO (`83.46%`), Depth `[3,2,1,1,1]` (`70%` apply, `-12.7%` tok), zero-collision shim. |
 | **Tier 2G — Parametric CAD** | Watertight terrain mesh grids, civil corridor leveling, CAD/GIS hatches & local SemVer | **Tier A** | FP64 coordinates, USGS/ISO hatch standards, metadata-complete cache hashing, `GOV-08`. |
 
 ---
@@ -93,7 +93,7 @@ flowchart TD
 | `PAT-CV-02` | `1B` | `generateContent` JPEG RGB-seg, `max_working_side=512`, `Aligned` vs `Metric δ₁`, `seed` `400`, `~coverage` | `v1beta` PNG + `max_working_side=None`, exact `d(w±Δw)`, `edit_ROI&~fg`, offline cache, ToS no-distill (`arXiv:2604.20329`) |
 | `PAT-OCR-01` | `1B` | `<1800px` upscale, PUA/Sara-Am, bare `fitz`, `vLLM` unscaled FP8 KV | `xocr v3.0.0 LIVE` (`--backend apache` `0 fitz`, `0.775×`, `AGPL/Comm`, `31/31`, `vLLM BF16 +51.13 pts`) |
 | `PAT-DATA-01` | `1B` | `!= 'Proprietary'`, `or 10.0`, temperate fallback in tropics, uncached `<f>` | Preserve `NULL`, pantropical allometry (`\|lat\|<23.5°`), `<f>↔<v>` + cycle guard + `CF0+NPV` (`WestFall_Allometries`) |
-| `PAT-AGENT-01` | `1B` | `.npz` anisotropy, `brotlicffi 1.2`, partial HF snapshot, `exec["stdout"]` | `xlaya v2.5.0` (`43/43`, `doc_drift.py`, commit/watchdog guards, `brotli 1.2.1+`, `encoder+tokenizer.json`) + `output or stdout` container guard |
+| `PAT-AGENT-01` | `1B` | `cap=1×8` depth loss, `lineterm=""` CRLF, bare-tar `refs/`, `RECORD` clash | `XSieve v3.0.0` (`66/66`, `A1+MC`, LORO, Depth `[3,2,1,1,1]`, transactional `S/R`, dual-wheel shim) |
 | `PAT-AGENT-02` | `1B` | Self-reviewed RFC, `splitlines()`, `BudgetExceeded`, `INLINE_DOLLAR_RE`, `.obsidian/*.json` | Paraphrase, iter JSONL, `/xrelay v2`+`/codex` (`-m`/`--effort`, `reuse_r1_codex_pass`), `--stage-map`, `OBS-07` |
 | `PAT-AGENT-03` | `1B` | Hourly LLM cron poll, ring-buf acks, silent `meta["error"]`, binary SL bool | 2-Tier SLM→LLM zero-token sleep, 4-field stat waiter, explicit `error` logs, `{T,F,None}` arbitration (`1B`) |
 | `PAT-CAD-01` | `1C` | `Brep`/`RTree`, `UserDictionary.Set` in `Parallel.For`, `File3dm` overwrite, `NamedViews.Delete+Add`, `ExplodeGeometry()` | FP64, main-thread UD, `_-SaveAs _SavePlugInData=_Yes`, `NamedViews.Add(name,vp.Id)`, `CreateBooleanRegions`+OBB, Release-JIT |

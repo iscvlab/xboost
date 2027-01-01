@@ -1,55 +1,55 @@
 ---
 name: xlaya
 description: >-
-  5-profile System 1 → System 1.5 semantic triage & AST code-graph sieve (/xlaya, /laya) via MCP xlaya_* & CLI.
+  XSieve v3.0 (formerly XLaya) 5-profile System 1 → System 1.5 semantic triage, A1+MC code-graph sieve & u_entropy cascade (/xsieve, /xlaya, /laya) via MCP & CLI.
   Use when running standalone or chained (/xsync, /xbrief, /xdeep-research, /xpublish) for choice/score/noul,
-  --profile auto|nano|edge|workstation|max, --agent-tier e4b-sniper|31b-deep, or --vega.
+  --profile auto|nano|edge|workstation|max, --sieve-mode a1_mc|cascade, --agent-tier e4b-sniper|31b-deep, or --vega.
   Do NOT use for prose/code authoring (/xboost) or exact regex search.
 ---
 
-# XLaya Semantic Decision, Code-Graph Sieve & Conformal Sidecar (`/xlaya` v2.5)
+# XSieve v3.0 (formerly XLaya) — Code-Graph Sieve, Conformal Cascade & Semantic Triage (`/xsieve`, `/xlaya`)
 
-Local, non-autoregressive **5-profile System 1 → System 1.5 decision, AST + brace-code sieve, tool-schema gate, and conformal triage sidecar** (`/xlaya`, `/laya`) via warm [`scripts/xlaya_mcp_server.py`](scripts/xlaya_mcp_server.py) (`6` tools, `~20–50 ms`) and CLI [`scripts/laya_triage.py`](scripts/laya_triage.py) (`v2.5.0`, [`resources/sieve_genomes.json`](resources/sieve_genomes.json)). Runs on CUDA, Apple MPS, CPU, and `0 ms` pure-Python fallback.
+Local, non-autoregressive **5-profile System 1 → System 1.5 multi-chunk code-graph sieve (`A1+MC`), unsupervised file-entropy selective cascade (`u_entropy`), depth-allocated context packer (`[3,2,1,1,1]`), tool-schema gate, and conformal triage sidecar** (`/xsieve`, `/xlaya`, `/laya`) via warm [`scripts/xlaya_mcp_server.py`](scripts/xlaya_mcp_server.py) (`6` tools, `~20–50 ms`, accepts both `xlaya_*` & `xsieve_*`) and CLI [`scripts/laya_triage.py`](scripts/laya_triage.py) (`v3.0.0`, [`resources/sieve_genomes.json`](resources/sieve_genomes.json), `MIT`). Runs on CUDA, Apple MPS, CPU, and `0 ms` pure-Python fallback.
 
 > [!IMPORTANT]
 > **Question Schema Required (No `/goal` Loop)**: Deterministic encoder forward pass (`output_tokens: 0`) — always pass `--query`, `--ssot`, `--labels`, or `questions={...}`. Internal simplex/Platt calibration math, sequence-room limits, and Python `laya` SDK examples live in [`references/architecture.md`](references/architecture.md).
 
 ---
 
-## 1. Cascade, Profiles & Runtime Guardrails
+## 1. Cascade, Profiles & `v3.0` Sieve Guardrails
 
-**Cascade**: `Docs / Code / Media` → **Stage 0** (AST/Brace Sieve + BM25) → **Stage 1** (`Laya` `en`/`typed`/`ensemble`/`multi`, `0` output tok) → *explicit `vega=True` / `--vega` (`views=3` auto-triggers on `max + vega`)* → **Stage 2** (`vega-U` + Views `1..3` + Policy) → **System 2** (`read_file` / `edit_file` on flagged `#L<start>-L<end>` spans).
+**Cascade**: `Docs / Code / Media` → **Stage 0** (AST/Brace Sieve + `A1+MC` Second-Max Evidence `s_f = s_(1) + β·max(0, s_(2))`) → **Stage 1** (`Laya` `en`/`typed`/`ensemble`/`multi` or `u_entropy` Selective Cascade escalation, `0` output tok) → *explicit `vega=True` / `--vega` (`views=3` auto-triggers on `max + vega`)* → **Stage 2** (`vega-U` + Views `1..3` + Policy) → **System 2** (`read_file` / `edit_file` on flagged `#L<start>-L<end>` spans).
 
-- **5 Profiles (`--profile`) & Tiers (`--agent-tier`)**:
-  - `auto`: Adaptive hardware resolution (`max` → `workstation` → `edge` → `nano` lexical fallback when `laya` is absent, emitting `meta.engine="lexical_fallback"`, `meta.degraded=true`, `meta.resolved_profile`).
-  - `nano`: Zero-torch pure-Python AST + brace-code + 2-hop sieve (`ΔRSS ≤ 25 MB`, `~4 ms` warm). **Stage 0 only (`shortlist`/`tool_gate`)** — explicit `nano` + `mode="rubric"` fails closed; `contradiction`/`classify` degrades explicitly (`meta.degraded=true`, no Stage 1 NLI).
+- **5 Profiles (`--profile`) & Sieve Modes (`--sieve-mode`)**:
+  - `auto`: Adaptive hardware resolution (`max` → `workstation` → `edge` → `nano` lexical fallback when `laya` is absent, emitting `meta.engine="lexical_fallback"`, `meta.degraded=true`, `meta.resolved_profile`). Honor `XSIEVE_PROFILE` (fallback `XLAYA_PROFILE`).
+  - `nano`: Zero-torch / zero-numpy pure-Python AST + brace-code + `A1+MC` sieve (`ΔRSS ≤ 25 MB`, `~4 ms` warm). **Stage 0 only (`shortlist`/`tool_gate`)** — explicit `nano` + `mode="rubric"` fails closed; `sieve_mode="cascade"` under `nano` never imports `torch`/`numpy` (`meta.cascade_blocked_by_nano=true`); `contradiction`/`classify` degrades explicitly (`meta.degraded=true`, no Stage 1 NLI).
   - `edge`: Single CPU encoder (`typed`/`en`, `< 400 MB` RAM, no `vega`); `workstation`: `16 GB+` GPU (`en+typed` + `vega 0.8b`); `max`: `40 GB+` / multi-GPU (`views=3` + `4b`/`27b`).
-  - Tiers: `e4b-sniper` (`K=3`, precision-first) vs. `31b-deep` (`K=8` = `3` anchors + `5` residual halo).
-- **ROI Floor (Skip Redundant Triage)**: When pinned target files already fit within direct single-read windows (Bucket 1: `46,080 B` `read_file` cap; Bucket 2: `/xbrief` `8`-file Pass-B cap), read them directly rather than paying triage round-trip overhead; reserve `/xlaya` for multi-file/large corpora or semantic NLI contradiction sweeps, and reuse `#L<start>-L<end>` spans across chained stages instead of re-triaging.
+  - **Sieve Modes**: `legacy` (default `v2.5` parity), `a1_mc` (pure-CPU `A1` channels `{0,1,2,6,7}` + multi-chunk `β=0.25` + `file_cap=1`, `78.81%` SWE-bench R@8 at `0%` GPU), `cascade` (`A1+MC` + file-entropy `u_entropy` selective dense escalation, `83.46%` R@8 at `37.8%` GPU, `perm p=0.0005`). For single-shot code editing (`SEARCH/REPLACE`), use depth-allocated packing (`select_xsieve_v3_depth_slots`, `[3,2,1,1,1]` slots) to maximize intra-file bug-line coverage (`+8.8 pp` at `0` extra GPU/tokens).
+- **ROI Floor (Skip Redundant Triage)**: When pinned target files already fit within direct single-read windows (Bucket 1: `46,080 B` `read_file` cap; Bucket 2: `/xbrief` `8`-file Pass-B cap), read them directly rather than paying triage round-trip overhead; reserve `/xsieve` (`/xlaya`) for multi-file/large corpora or semantic NLI contradiction sweeps, and reuse `#L<start>-L<end>` spans across chained stages.
 - **Head-Language Guard**: Non-English script (Thai, CJK, etc.) in query/SSOT/labels/`questions` routes `100%` of chunks to `multilingual` (`mmBERT`).
 - **Joint NLI Contradiction (`mode="contradiction"`)**: **Requires `--profile auto|edge|workstation|max` (NOT `nano`)**; computes `P_eff = P(rel) × P(contra) × (1 − P(consist))` to catch semantic/numeric SSOT drift without agreement false positives.
-- **Thorough, Tournament & Conformal Gates**: `--thorough` raises `max_chunks=4096`, disables `lexical_prefilter`, runs 4-facet rubrics (`--rubric-preset default|architecture|code_audit|doc_sync|research`) + `file_summaries`, and defaults `top_k=20` on non-`classify` modes (emitting `meta.results_truncated_from`; pass explicit `--top-k 0` for all chunks); Stage 2 escalation requires explicit `vega=True` / `--vega` (`views=3` auto-triggers on `max + vega`); `views=2|3` cancels order/phrasing bias; `> 20` choices use `predict_tournament` (never `embed_fn_from_agent`); gate strictly on `prediction_set`, `abstain`, `outbound`, `view_agreement`, and `route` (never `action.act_probability`/`unbound`).
+- **Thorough, Tournament & Conformal Gates**: `--thorough` raises `max_chunks=4096`, disables `lexical_prefilter`, runs 4-facet rubrics (`--rubric-preset default|architecture|code_audit|doc_sync|research`) + `file_summaries`, and defaults `top_k=20` on non-`classify` modes (emitting `meta.results_truncated_from`; pass explicit `--top-k 0` for all chunks); Stage 2 escalation requires explicit `vega=True` / `--vega` (`views=3` auto-triggers on `max + vega`); `> 20` choices use `predict_tournament` (never `embed_fn_from_agent`); gate strictly on `prediction_set`, `abstain`, `outbound`, `view_agreement`, and `route`.
 
 ---
 
 ## 2. Resident MCP (Preferred) & Standalone CLI
 
-### Tier 1 — Resident `xlaya` MCP Server (`6` Tools)
-Prefer `xlaya_*` MCP tools over cold CLI calls (idle TTL `LAYA_IDLE_TTL_SEC=1800`s); full parameter lists live in MCP `inputSchema`:
+### Tier 1 — Resident MCP Server (`6` Tools: `xlaya_*` / `xsieve_*`)
+Prefer warm resident MCP tools over cold CLI calls (idle TTL `LAYA_IDLE_TTL_SEC=1800`s); `xsieve-mcp` exposes `xsieve_*` (accepting `xlaya_*` aliases) and standalone `xlaya_mcp_server.py` exposes `xlaya_*` (accepting `xsieve_*` aliases):
 
 | MCP Tool | When to Call | Key Flags & Notes |
 | :--- | :--- | :--- |
-| **`xlaya_triage`** | File/dir/AST/brace-code triage (`#L<start>-L<end>` & `file_summaries`) | `paths`, `mode` (`shortlist\|contradiction\|rubric\|classify`), `query`/`ssot`, `profile`, `agent_tier`, `lang`, `thorough`, `vega`, `views`, `policy_path` |
-| **`xlaya_predict`** | In-memory `choice`/`score`/`noul`, tool gate (`tools`+`query`), or local `image`/`audio`/`video` | `questions` (or `tools`+`query`), `state`/`states`, `model`, `profile`, `vega`, `views`, `policy_path`, `image`/`audio`/`video` |
-| **`xlaya_fit`** | Fit/save `TTTHead` + split-conformal policy from labeled rows | `rows`, `questions`, `policy_path`, `vega_model`, `folds`, `target_precision` — **intentionally consent-gated (`destructiveHint: True`)** (writes policy artifacts to disk) |
-| **`xlaya_status`** | Inspect warm models, active profile/tier, RAM/VRAM, idle TTL | `profile`, `agent_tier`, `probe_hardware` |
-| **`xlaya_preload`** | Pre-warm encoder and/or `vega-U` weights before sweeps | `models`, `vega`, `vega_model`, `device` |
-| **`xlaya_unload`** | Cancel watchdog and release warm checkpoints | *(none)* |
+| **`xlaya_triage` / `xsieve_triage`** | File/dir/AST/brace-code triage (`#L<start>-L<end>` & `file_summaries`) | `paths`, `mode` (`shortlist\|contradiction\|rubric\|classify`), `query`/`ssot`, `profile`, `agent_tier`, `sieve_mode` (`legacy\|a1_mc\|cascade`), `mc_beta`, `file_cap`, `cascade_threshold`, `lang`, `thorough`, `vega`, `views`, `policy_path` |
+| **`xlaya_predict` / `xsieve_predict`** | In-memory `choice`/`score`/`noul`, tool gate (`tools`+`query`), or local `image`/`audio`/`video` | `questions` (or `tools`+`query`), `state`/`states`, `model`, `profile`, `vega`, `views`, `policy_path`, `image`/`audio`/`video` |
+| **`xlaya_fit` / `xsieve_fit`** | Fit/save `TTTHead` + split-conformal policy from labeled rows | `rows`, `questions`, `policy_path`, `vega_model`, `folds`, `target_precision` — **intentionally consent-gated (`destructiveHint: True`)** |
+| **`xlaya_status` / `xsieve_status`** | Inspect warm models, active profile/tier, RAM/VRAM, idle TTL | `profile`, `agent_tier`, `probe_hardware` |
+| **`xlaya_preload` / `xsieve_preload`** | Pre-warm encoder and/or `vega-U` weights before sweeps | `models`, `vega`, `vega_model`, `device` |
+| **`xlaya_unload` / `xsieve_unload`** | Cancel watchdog and release warm checkpoints | *(none)* |
 
 ### Tier 2 — Standalone CLI ([`scripts/laya_triage.py`](scripts/laya_triage.py))
 ```bash
-# Zero-torch AST/code localization (nano) & tool gate
-python "<SKILL_DIR>/scripts/laya_triage.py" <repo> --mode shortlist --query "<issue>" --profile nano --agent-tier e4b-sniper --sieve-weights "<SKILL_DIR>/resources/sieve_genomes.json"
+# Zero-torch A1+MC code localization (nano) & tool gate
+python "<SKILL_DIR>/scripts/laya_triage.py" <repo> --mode shortlist --query "<issue>" --profile nano --sieve-mode a1_mc --mc-beta 0.25 --file-cap 1 --sieve-weights "<SKILL_DIR>/resources/sieve_genomes.json"
 python "<SKILL_DIR>/scripts/laya_triage.py" --mode tool_gate --tools-file tools.json --query "<prompt>" --json
 
 # Thorough rubric & Joint NLI contradiction sweep (NOT nano!)
@@ -62,7 +62,7 @@ python "<SKILL_DIR>/scripts/laya_triage.py" --fit-rows labeled.jsonl --questions
 python "<SKILL_DIR>/scripts/laya_triage.py" --image diagram.png --questions-file vision_q.json --vega-model 4b
 python "<SKILL_DIR>/scripts/laya_triage.py" --self-test
 
-# v2.5 Tier 0 (stdlib, 0 tokens): doc-vs-code drift (skips CHANGELOG/HISTORY by default; exit 1 on --strict drift, 2 on I/O error) & spec-readiness
+# v3.0 Tier 0 (stdlib, 0 tokens): doc-vs-code drift (skips CHANGELOG/HISTORY by default; exit 1 on --strict drift, 2 on I/O error) & spec-readiness
 python "<SKILL_DIR>/scripts/doc_drift.py" <repo> --mode doc_drift --strict
 python "<SKILL_DIR>/scripts/doc_drift.py" <plan_or_dir> --mode spec_readiness --json
 ```
@@ -76,12 +76,12 @@ python "<SKILL_DIR>/scripts/doc_drift.py" <plan_or_dir> --mode spec_readiness --
 | Combo / Need | Invocation & Role |
 | :--- | :--- |
 | **`/xsync /xlaya`** | `mode="contradiction"` (`--profile auto`, `lang="ensemble"`) catches semantic/numeric SSOT drift before `/xsync` edits; [`doc_drift.py`](scripts/doc_drift.py) first verifies backticked paths, script flags, and `symbol()` claims deterministically, escalating only `unresolved` spans. |
-| **`/xbrief /xlaya`**, **`/xplan /xlaya`** | `mode="shortlist"` (`--profile nano`) localizes `subdir/file#Lstart-Lend` spans for Pass B `read_file`. |
+| **`/xbrief /xlaya`**, **`/xplan /xlaya`** | `mode="shortlist"` (`--profile nano --sieve-mode a1_mc`) localizes `subdir/file#Lstart-Lend` spans for Pass B `read_file`. |
 | **`/xdeep-research /xlaya`** | `mode="rubric"` (`rubric_preset="research"`, optional `--vega --views 3`) prunes stubs before Wave 3 audits. |
 | **`/xpublish /xlaya`** | `mode="contradiction"` (`--profile auto`) checks public README/release claims (`LIVE`/`REGISTERED`/`PREPARED`) vs. receipts. |
 | **`/xlaya /xultra`** *(+ `run_workflow` / `/swarm`)* | **Tier 0 zero-token pre-filter** before `/xultra` subagents, `run_workflow` fan-outs, or `/swarm` workers—targeting only high-signal or `route == "review"` items. |
 | **`/xlearn /xlaya`**, **`/xocr /xlaya`** | `--mode shortlist --profile nano` on Playbooks/OCR; `--mode contradiction --profile auto` for cross-shard drift. |
-| **Authoring prose/code or exact regex** | **Do NOT use `/xlaya`** — use `/xboost` for authoring or `rg`/grep for exact symbol/regex search. |
+| **Authoring prose/code or exact regex** | **Do NOT use `/xsieve` / `/xlaya`** — use `/xboost` for authoring or `rg`/grep for exact symbol/regex search. |
 
 ---
 

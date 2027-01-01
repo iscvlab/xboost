@@ -1,6 +1,6 @@
 {
   "schema_version": "2.4.0",
-  "license": "Apache-2.0",
+  "license": "MIT",
   "feature_names": [
     "bm25",
     "ident_exact",

@@ -17,7 +17,7 @@ import sys
 import threading
 from typing import Any, Dict, List, Optional, Tuple
 
-__version__ = "2.5.0"
+__version__ = "3.0.0"
 PROTOCOL_VERSION_LATEST = "2025-03-26"
 SUPPORTED_PROTOCOL_VERSIONS: Tuple[str, ...] = ("2025-03-26", "2024-11-05")
 _REQUIRED_ANNOTATION_KEYS: Tuple[str, ...] = (
@@ -196,7 +196,10 @@ def _get_max_commit_mb() -> int:
 
 def _is_supervised() -> bool:
     """Return True when launched under the auto-recycling `mcp_config.json` supervisor."""
-    return os.environ.get("XLAYA_SUPERVISED", "").strip() == "1"
+    return (
+        os.environ.get("XSIEVE_SUPERVISED", "").strip() == "1"
+        or os.environ.get("XLAYA_SUPERVISED", "").strip() == "1"
+    )
 
 
 def _get_process_commit_mb() -> Optional[float]:
@@ -277,7 +280,10 @@ def _start_parent_watchdog(
 ) -> Optional[threading.Thread]:
     """Monitor parent PID in a stoppable daemon thread and terminate immediately if orphaned."""
     global _WATCHDOG_STOP_EVENT, _WATCHDOG_THREAD
-    if os.environ.get("XLAYA_DISABLE_PARENT_WATCHDOG", "").strip() == "1":
+    if (
+        os.environ.get("XSIEVE_DISABLE_PARENT_WATCHDOG", "").strip() == "1"
+        or os.environ.get("XLAYA_DISABLE_PARENT_WATCHDOG", "").strip() == "1"
+    ):
         return None
     target_ppid = os.getppid() if ppid is None else int(ppid)
     if target_ppid <= 1:
@@ -552,6 +558,26 @@ MCP_TOOLS: List[Dict[str, Any]] = [
                     "description": (
                         "Optional JSON file path to evolved code-graph sieve genomes (`sieve_genomes.json`)."
                     ),
+                },
+                "sieve_mode": {
+                    "type": "string",
+                    "enum": ["legacy", "a1_mc", "cascade"],
+                    "default": "legacy",
+                    "description": "Code-graph sieve scoring mode (`legacy`, `a1_mc`, `cascade`).",
+                },
+                "mc_beta": {
+                    "type": "number",
+                    "default": 0.25,
+                    "description": "Multi-chunk file aggregation weight beta (`0.25` default).",
+                },
+                "file_cap": {
+                    "type": "integer",
+                    "default": 1,
+                    "description": "Max chunks per file in `a1_mc`/`cascade` mode (`1` default).",
+                },
+                "cascade_threshold": {
+                    "type": "number",
+                    "description": "Optional entropy escalation threshold in `cascade` mode.",
                 },
                 "max_chars": {
                     "type": "integer",
@@ -924,11 +950,23 @@ MCP_TOOLS: List[Dict[str, Any]] = [
 ]
 
 
+_XSIEVE_TO_XLAYA_TOOL_ALIASES: Dict[str, str] = {
+    "xsieve_status": "xlaya_status",
+    "xsieve_triage": "xlaya_triage",
+    "xsieve_predict": "xlaya_predict",
+    "xsieve_fit": "xlaya_fit",
+    "xsieve_preload": "xlaya_preload",
+    "xsieve_unload": "xlaya_unload",
+}
+
+
 def dispatch_mcp_tool(name: str, arguments: Dict[str, Any]) -> Dict[str, Any]:
     """
     Dispatch an MCP tool call by name under `_SERVER_LOCK` and `redirect_stdout(sys.stderr)`
     so backend model logs/bars never leak onto the JSON-RPC `stdio` pipe.
+    Accepts both canonical `xlaya_*` and `xsieve_*` v3.0 tool names transparently.
     """
+    name = _XSIEVE_TO_XLAYA_TOOL_ALIASES.get(name, name)
     args = arguments or {}
     with _SERVER_LOCK, contextlib.redirect_stdout(sys.stderr):
         backend = _get_backend()
@@ -994,6 +1032,12 @@ def dispatch_mcp_tool(name: str, arguments: Dict[str, Any]) -> Dict[str, Any]:
                     profile=_arg_str(args, "profile", "auto"),
                     agent_tier=_arg_str(args, "agent_tier", "auto"),
                     sieve_weights=_arg_str(args, "sieve_weights", ""),
+                    sieve_mode=_arg_str(args, "sieve_mode", "legacy"),
+                    mc_beta=_arg_float(args, "mc_beta", 0.25),
+                    file_cap=_arg_int(args, "file_cap", 1),
+                    cascade_threshold=(
+                        None if args.get("cascade_threshold") is None else _arg_float(args, "cascade_threshold", 0.964)
+                    ),
                 )
                 return _normalize_dict_payload(res)
             finally:
@@ -1318,6 +1362,7 @@ def _post_response_commit_guard(req: Dict[str, Any]) -> None:
         return
     params = req.get("params")
     tool_name = str(params.get("name", "")) if isinstance(params, dict) else ""
+    tool_name = _XSIEVE_TO_XLAYA_TOOL_ALIASES.get(tool_name, tool_name)
     if tool_name == "xlaya_unload":
         _maybe_recycle_process("post-unload", _get_idle_recycle_commit_mb())
         return
