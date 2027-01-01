@@ -20,13 +20,13 @@ $LegacyDirs = @(
     "xpublish-audit", "xpublish-qgis",
     "boostx", "briefx", "contextx", "create-skillx", "deep-researchx",
     "kickoffx", "layax", "learnx", "mousex", "obsidianx", "ocrx", "planx", "publishx-audit",
-    "publishx-qgis", "researchx", "syncx", "ultrax", "unlimited-ocr",
+    "publishx-qgis", "researchx", "syncx", "ultrax", "unlimited-ocr", "xlaya",
     "brief", "context", "create-skill", "deep-research", "kickoff", "laya",
     "obsidian-vault", "ocr", "publish-audit", "publish-qgis", "research", "update-doc"
 )
 
 Write-Host "============================================================" -ForegroundColor Cyan
-Write-Host "  * XBoost Agent Skills (v3.7.0) - Windows Installer" -ForegroundColor Cyan
+Write-Host "  * XBoost Agent Skills (v3.9.0) - Windows Installer" -ForegroundColor Cyan
 Write-Host "============================================================" -ForegroundColor Cyan
 Write-Host "Source: $SkillsSrc"
 
@@ -186,5 +186,5 @@ if (-not [string]::IsNullOrEmpty($Workspace) -and (Test-Path $Workspace)) {
 }
 
 Write-Host "`n============================================================" -ForegroundColor Cyan
-Write-Host "  [OK] XBoost v3.7.0 Installation Complete! All 16 /x* skills ready." -ForegroundColor Green
+Write-Host "  [OK] XBoost v3.9.0 Installation Complete! All 16 /x* skills ready." -ForegroundColor Green
 Write-Host "============================================================" -ForegroundColor Cyan

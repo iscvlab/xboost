@@ -55,7 +55,7 @@ On **Tier 2–3** or ambiguous work, emit the 3-line Goal Contract before mutati
 
 ### Phase 2: Ponytail × Deep Module Ladder
 
-Weigh all three orthogonal vectors before choosing a design (using [`/xlaya`](../xlaya/SKILL.md) pruning discipline); on **Tier 2–3** or ambiguous trade-offs, present a short Vector A/B/C trade-off table (choice + one-line reason), and on obvious 1-seam **Tier 1** strikes go straight to the winning seam:
+Weigh all three orthogonal vectors before choosing a design (using [`/xsieve`](../xsieve/SKILL.md) pruning discipline); on **Tier 2–3** or ambiguous trade-offs, present a short Vector A/B/C trade-off table (choice + one-line reason), and on obvious 1-seam **Tier 1** strikes go straight to the winning seam:
 1. **Vector A (Simplification / Deletion / Config)**: Eliminate complexity (YAGNI) or fix config/stdlib usage.
 2. **Vector B (Surgical Local Fix)**: Smallest blast radius; patch the root cause at the seam.
 3. **Vector C (Deep Module Seam)**: When new structure is warranted, build a **Deep Module**—a tiny, obvious public interface hiding substantial internals (zero shallow wrappers).

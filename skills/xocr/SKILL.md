@@ -96,7 +96,7 @@ Every run emits pure JSON telemetry on `stdout` and writes deterministic artifac
 
 ---
 
-## 4. Automatic Ecosystem Routing (`/xdeep-research`, `/xbrief`, `/xplan`, `/xlaya`, `/xboost`, `/xlearn`, `/xobsidian`, `/xultra`)
+## 4. Automatic Ecosystem Routing (`/xdeep-research`, `/xbrief`, `/xplan`, `/xsieve`, `/xboost`, `/xlearn`, `/xobsidian`, `/xultra`)
 
 Other XBoost `/x*` skills automatically invoke [`scripts/ocr_runner.py`](scripts/ocr_runner.py) whenever they encounter a `.pdf` or raster image table - even when the user does not explicitly type `/xocr`:
 
@@ -105,7 +105,7 @@ Other XBoost `/x*` skills automatically invoke [`scripts/ocr_runner.py`](scripts
 | **`/xdeep-research`** | **Primary-Source PDF & Table Harvester (Law 1)**: Automatically runs `ocr_runner.py` (with `--pages` when targeted) on technical PDFs, regulatory filings, and academic papers, citing exact rows from `table_p*.csv` and `extracted_document.md` with `ocr_manifest.json` receipts. |
 | **`/xbrief`** | **PDF Specification Briefing**: When a user-pinned or canonical workspace specification exists only as a `.pdf` or image plate, runs `ocr_runner.py` first to load structural headings (`## Page N`) and tables into the Briefing Table. |
 | **`/xplan`** | **PDF & Image Specification Planning**: Extracts `extracted_document.md` and `table_p*.csv` from PDF/image specs in Phase 1 before authoring `implementation_plan.md`. |
-| **`/xlaya`** | **Sub-Second Section Shortlisting & ROI Fusion**: Passes `extracted_document.md` into warm `xlaya_triage` MCP (`mode="shortlist"`, `profile="nano"`, `pattern="*.md"`) to pinpoint high-signal pages before LLM reading (or `--sniper-query ... --xlaya-bridge` for CAD ROIs), and `mode="contradiction"` (`profile="auto"`, never `nano`) for cross-document drift. |
+| **`/xsieve`** *(alias `/xlaya`)* | **Sub-Second Section Shortlisting & ROI Fusion**: Passes `extracted_document.md` into warm `xsieve_triage` MCP (`mode="shortlist"`, `profile="nano"`, `pattern="*.md"`) to pinpoint high-signal pages before LLM reading (or `--sniper-query ... --xlaya-bridge` for CAD ROIs), and `mode="contradiction"` (`profile="auto"`, never `nano`) for cross-document drift. |
 | **`/xboost`** | **Zero-Error Quantitative Verification**: Checks `ocr_manifest.json` (`tables_extracted > 0` top-level; `garble_ratio == 0.0` per page) and cross-verifies CSV column sums (`df.sum()`) against printed "Total" rows. |
 | **`/xlearn`** | **Vision & OCR Pattern Ratchet (`Tier 1B`)**: Distills verified vector `booktabs`, Thai PUA/Sara-Am glyph normalization, and VLM HTML table extraction patterns into `COMPOUND_LEARNING_PLAYBOOK.md` (`Tier 1B`). |
 | **`/xobsidian`** | **Clean Second-Brain Distillation**: Runs `ocr_runner.py` before distilling PDF papers or technical reports into atomic vault notes so `0%` glyph/encoding corruption or collapsed tables enter `VAULT_ROOT`. |

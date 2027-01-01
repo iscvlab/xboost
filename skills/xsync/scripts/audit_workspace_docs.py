@@ -140,6 +140,7 @@ LEGACY_GHOST_SKILLS = {
     "create-skillx", "deep-researchx", "kickoffx", "layax", "learnx",
     "mousex", "obsidianx", "ocrx", "planx", "publishx-audit",
     "publishx-qgis", "researchx", "syncx", "ultrax", "unlimited-ocr",
+    "xlaya",
 }
 MIRROR_PRIORITY = {"auto_doc": 1, "skill": 2, "explicit": 3}
 

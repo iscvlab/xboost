@@ -112,7 +112,7 @@ Partition Tier 3 harvests by Cognitive-Density Sharding ([`/xultra`](../xultra/S
 2. **Composable Bridges (Zero Default Overhead)**:
    * **Without `/xobsidian`**: Never touch any Obsidian vault.
    * **[`/xultra`](../xultra/SKILL.md)**: Fault-isolated `run_workflow` (`model="inherit"`) or active `/swarm` (`add{tasks:[...]}`, `model` unset) harvesters + Refutation-First Blind Auditor(s) & Completeness Critic.
-   * **[`/xlaya`](../xlaya/SKILL.md)**: Prefer warm `xlaya_triage` MCP first (CLI `laya_triage.py` fallback): use `contradiction --profile auto` (**never `nano`**, which disables Stage 1 ModernBERT NLI) for SSOT conflict sweeps or `rubric --rubric-preset research --profile auto --thorough` to prune weak drafts between Wave 2 and Wave 3.
+   * **[`/xsieve`](../xsieve/SKILL.md)** *(alias `/xlaya`)*: Prefer warm `xsieve_triage` MCP first (CLI `laya_triage.py` fallback): use `contradiction --profile auto` (**never `nano`**, which disables Stage 1 ModernBERT NLI) for SSOT conflict sweeps or `rubric --rubric-preset research --profile auto --thorough` to prune weak drafts between Wave 2 and Wave 3.
    * **[`/xplan`](../xplan/SKILL.md)**: Pass Wave 4 `[VERIFIED FACT]` receipts, API signatures, and equations into `/xplan` Phase 1 and **`Section 1 Decision Log`**.
    * **[`/xboost`](../xboost/SKILL.md)**: Transition directly into XBoost Phase 1–4 (and [`deep_audit_protocol.md`](../xboost/references/deep_audit_protocol.md) for codebase audits), locking verified equations, SI bridges, and 1D toy benchmarks as Red → Green gates.
    * **[`/xlearn`](../xlearn/SKILL.md) / [`/xpublish`](../xpublish/SKILL.md)**: Ratchet patterns into Tier 1/2 Playbooks (`--federated` sync) or audit PRs/releases.

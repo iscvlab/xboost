@@ -1,15 +1,15 @@
 ---
-name: xlaya
+name: xsieve
 description: >-
-  XSieve v3.0 (formerly XLaya) 5-profile System 1 → System 1.5 semantic triage, A1+MC code-graph sieve & u_entropy cascade (/xsieve, /xlaya, /laya) via MCP & CLI.
-  Use when running standalone or chained (/xsync, /xbrief, /xdeep-research, /xpublish) for choice/score/noul,
-  --profile auto|nano|edge|workstation|max, --sieve-mode a1_mc|cascade, --agent-tier e4b-sniper|31b-deep, or --vega.
-  Do NOT use for prose/code authoring (/xboost) or exact regex search.
+  XSieve v3.0 (ex-XLaya) 5-profile System 1→1.5 triage, A1+MC sieve & u_entropy cascade (/xsieve, /xlaya, /laya) via MCP/CLI.
+  Use when chaining /xsync, /xbrief, /xdeep-research, /xpublish for choice/score/noul,
+  --profile auto|nano|edge|workstation|max, --sieve-mode a1_mc|cascade, --agent-tier, or --vega.
+  Do NOT use for authoring (/xboost) or exact regex search.
 ---
 
 # XSieve v3.0 (formerly XLaya) — Code-Graph Sieve, Conformal Cascade & Semantic Triage (`/xsieve`, `/xlaya`)
 
-Local, non-autoregressive **5-profile System 1 → System 1.5 multi-chunk code-graph sieve (`A1+MC`), unsupervised file-entropy selective cascade (`u_entropy`), depth-allocated context packer (`[3,2,1,1,1]`), tool-schema gate, and conformal triage sidecar** (`/xsieve`, `/xlaya`, `/laya`) via warm [`scripts/xlaya_mcp_server.py`](scripts/xlaya_mcp_server.py) (`6` tools, `~20–50 ms`, accepts both `xlaya_*` & `xsieve_*`) and CLI [`scripts/laya_triage.py`](scripts/laya_triage.py) (`v3.0.0`, [`resources/sieve_genomes.json`](resources/sieve_genomes.json), `MIT`). Runs on CUDA, Apple MPS, CPU, and `0 ms` pure-Python fallback.
+Local, non-autoregressive **5-profile System 1 → System 1.5 multi-chunk code-graph sieve (`A1+MC`), unsupervised file-entropy selective cascade (`u_entropy`), depth-allocated context packer (`[3,2,1,1,1]`), tool-schema gate, and conformal triage sidecar** (`/xsieve`, `/xlaya`, `/laya`) via warm [`scripts/xlaya_mcp_server.py`](scripts/xlaya_mcp_server.py) (`--canonical xsieve`, `6` tools, `~20–50 ms`, accepts both `xsieve_*` & `xlaya_*`) and CLI [`scripts/laya_triage.py`](scripts/laya_triage.py) (`v3.0.0`, [`resources/sieve_genomes.json`](resources/sieve_genomes.json), `MIT`). Runs on CUDA, Apple MPS, CPU, and `0 ms` pure-Python fallback.
 
 > [!IMPORTANT]
 > **Question Schema Required (No `/goal` Loop)**: Deterministic encoder forward pass (`output_tokens: 0`) — always pass `--query`, `--ssot`, `--labels`, or `questions={...}`. Internal simplex/Platt calibration math, sequence-room limits, and Python `laya` SDK examples live in [`references/architecture.md`](references/architecture.md).
@@ -34,17 +34,17 @@ Local, non-autoregressive **5-profile System 1 → System 1.5 multi-chunk code-g
 
 ## 2. Resident MCP (Preferred) & Standalone CLI
 
-### Tier 1 — Resident MCP Server (`6` Tools: `xlaya_*` / `xsieve_*`)
-Prefer warm resident MCP tools over cold CLI calls (idle TTL `LAYA_IDLE_TTL_SEC=1800`s); `xsieve-mcp` exposes `xsieve_*` (accepting `xlaya_*` aliases) and standalone `xlaya_mcp_server.py` exposes `xlaya_*` (accepting `xsieve_*` aliases):
+### Tier 1 — Resident MCP Server (`6` Tools: `xsieve_*` / `xlaya_*`)
+Prefer warm resident MCP tools over cold CLI calls (idle TTL `LAYA_IDLE_TTL_SEC=1800`s); `xsieve-mcp` (and `xlaya_mcp_server.py --canonical xsieve`) exposes `xsieve_*` while accepting legacy `xlaya_*` aliases transparently, and default standalone `xlaya_mcp_server.py` exposes `xlaya_*` while accepting `xsieve_*` aliases:
 
 | MCP Tool | When to Call | Key Flags & Notes |
 | :--- | :--- | :--- |
-| **`xlaya_triage` / `xsieve_triage`** | File/dir/AST/brace-code triage (`#L<start>-L<end>` & `file_summaries`) | `paths`, `mode` (`shortlist\|contradiction\|rubric\|classify`), `query`/`ssot`, `profile`, `agent_tier`, `sieve_mode` (`legacy\|a1_mc\|cascade`), `mc_beta`, `file_cap`, `cascade_threshold`, `lang`, `thorough`, `vega`, `views`, `policy_path` |
-| **`xlaya_predict` / `xsieve_predict`** | In-memory `choice`/`score`/`noul`, tool gate (`tools`+`query`), or local `image`/`audio`/`video` | `questions` (or `tools`+`query`), `state`/`states`, `model`, `profile`, `vega`, `views`, `policy_path`, `image`/`audio`/`video` |
-| **`xlaya_fit` / `xsieve_fit`** | Fit/save `TTTHead` + split-conformal policy from labeled rows | `rows`, `questions`, `policy_path`, `vega_model`, `folds`, `target_precision` — **intentionally consent-gated (`destructiveHint: True`)** |
-| **`xlaya_status` / `xsieve_status`** | Inspect warm models, active profile/tier, RAM/VRAM, idle TTL | `profile`, `agent_tier`, `probe_hardware` |
-| **`xlaya_preload` / `xsieve_preload`** | Pre-warm encoder and/or `vega-U` weights before sweeps | `models`, `vega`, `vega_model`, `device` |
-| **`xlaya_unload` / `xsieve_unload`** | Cancel watchdog and release warm checkpoints | *(none)* |
+| **`xsieve_triage` / `xlaya_triage`** | File/dir/AST/brace-code triage (`#L<start>-L<end>` & `file_summaries`) | `paths`, `mode` (`shortlist\|contradiction\|rubric\|classify`), `query`/`ssot`, `profile`, `agent_tier`, `sieve_mode` (`legacy\|a1_mc\|cascade`), `mc_beta`, `file_cap`, `cascade_threshold`, `lang`, `thorough`, `vega`, `views`, `policy_path` |
+| **`xsieve_predict` / `xlaya_predict`** | In-memory `choice`/`score`/`noul`, tool gate (`tools`+`query`), or local `image`/`audio`/`video` | `questions` (or `tools`+`query`), `state`/`states`, `model`, `profile`, `vega`, `views`, `policy_path`, `image`/`audio`/`video` |
+| **`xsieve_fit` / `xlaya_fit`** | Fit/save `TTTHead` + split-conformal policy from labeled rows | `rows`, `questions`, `policy_path`, `vega_model`, `folds`, `target_precision` — **intentionally consent-gated (`destructiveHint: True`)** |
+| **`xsieve_status` / `xlaya_status`** | Inspect warm models, active profile/tier, RAM/VRAM, idle TTL | `profile`, `agent_tier`, `probe_hardware` |
+| **`xsieve_preload` / `xlaya_preload`** | Pre-warm encoder and/or `vega-U` weights before sweeps | `models`, `vega`, `vega_model`, `device` |
+| **`xsieve_unload` / `xlaya_unload`** | Cancel watchdog and release warm checkpoints | *(none)* |
 
 ### Tier 2 — Standalone CLI ([`scripts/laya_triage.py`](scripts/laya_triage.py))
 ```bash
@@ -75,12 +75,12 @@ python "<SKILL_DIR>/scripts/doc_drift.py" <plan_or_dir> --mode spec_readiness --
 
 | Combo / Need | Invocation & Role |
 | :--- | :--- |
-| **`/xsync /xlaya`** | `mode="contradiction"` (`--profile auto`, `lang="ensemble"`) catches semantic/numeric SSOT drift before `/xsync` edits; [`doc_drift.py`](scripts/doc_drift.py) first verifies backticked paths, script flags, and `symbol()` claims deterministically, escalating only `unresolved` spans. |
-| **`/xbrief /xlaya`**, **`/xplan /xlaya`** | `mode="shortlist"` (`--profile nano --sieve-mode a1_mc`) localizes `subdir/file#Lstart-Lend` spans for Pass B `read_file`. |
-| **`/xdeep-research /xlaya`** | `mode="rubric"` (`rubric_preset="research"`, optional `--vega --views 3`) prunes stubs before Wave 3 audits. |
-| **`/xpublish /xlaya`** | `mode="contradiction"` (`--profile auto`) checks public README/release claims (`LIVE`/`REGISTERED`/`PREPARED`) vs. receipts. |
-| **`/xlaya /xultra`** *(+ `run_workflow` / `/swarm`)* | **Tier 0 zero-token pre-filter** before `/xultra` subagents, `run_workflow` fan-outs, or `/swarm` workers—targeting only high-signal or `route == "review"` items. |
-| **`/xlearn /xlaya`**, **`/xocr /xlaya`** | `--mode shortlist --profile nano` on Playbooks/OCR; `--mode contradiction --profile auto` for cross-shard drift. |
+| **`/xsync /xsieve`** *(alias `/xlaya`)* | `mode="contradiction"` (`--profile auto`, `lang="ensemble"`) catches semantic/numeric SSOT drift before `/xsync` edits; [`doc_drift.py`](scripts/doc_drift.py) first verifies backticked paths, script flags, and `symbol()` claims deterministically, escalating only `unresolved` spans. |
+| **`/xbrief /xsieve`**, **`/xplan /xsieve`** | `mode="shortlist"` (`--profile nano --sieve-mode a1_mc`) localizes `subdir/file#Lstart-Lend` spans for Pass B `read_file`. |
+| **`/xdeep-research /xsieve`** | `mode="rubric"` (`rubric_preset="research"`, optional `--vega --views 3`) prunes stubs before Wave 3 audits. |
+| **`/xpublish /xsieve`** | `mode="contradiction"` (`--profile auto`) checks public README/release claims (`LIVE`/`REGISTERED`/`PREPARED`) vs. receipts. |
+| **`/xsieve /xultra`** *(+ `run_workflow` / `/swarm`)* | **Tier 0 zero-token pre-filter** before `/xultra` subagents, `run_workflow` fan-outs, or `/swarm` workers—targeting only high-signal or `route == "review"` items. |
+| **`/xlearn /xsieve`**, **`/xocr /xsieve`** | `--mode shortlist --profile nano` on Playbooks/OCR; `--mode contradiction --profile auto` for cross-shard drift. |
 | **Authoring prose/code or exact regex** | **Do NOT use `/xsieve` / `/xlaya`** — use `/xboost` for authoring or `rg`/grep for exact symbol/regex search. |
 
 ---

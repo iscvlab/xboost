@@ -7,7 +7,7 @@ this repository are released under the MIT License (see LICENSE).
 
 Inherited Third-Party Attributions & Runtime Boundaries:
 
-1. `/xlaya` (Semantic Decision & Conformal Triage Engine):
+1. `/xsieve` (formerly `/xlaya` — Multi-Chunk Code-Graph Sieve & Conformal Triage Engine):
    - Upstream Interoperability (`laya` & `vegaml`): Stage 1 (non-autoregressive
      ModernBERT-large & mmBERT decision heads) and Stage 2 (conformal vega-U
      escalation) interoperate with ConvAI Innovations' `laya`

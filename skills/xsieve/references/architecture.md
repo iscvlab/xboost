@@ -1,4 +1,4 @@
-# XLaya Deep Architecture, Calibration Specs & Python SDK (`v2.4.0`)
+# XSieve v3.0 (formerly XLaya) Deep Architecture, Calibration Specs & Python SDK
 
 > **On-Demand Reference**: Loaded when inspecting internal Stage 0–2 calibration math, sequence-room limits, or raw Python `laya` SDK primitives. Operational MCP/CLI routing lives in [`SKILL.md`](../SKILL.md).
 
@@ -43,8 +43,8 @@
 ### Stage 2: `--vega` Conformal Verifier, Multi-View Debiasing & Persistent `TTTHead` Policy (System 1.5)
 - **Hardware-Aware Auto-Tiering**: `"auto"` picks `4b` on `≥ 10 GB` free VRAM, `0.8b` otherwise, up to `27b` (`max` profile, up to `73,728` tokens).
 - **Multi-View Debiasing (`views=1|2|3`)**: `views=2` reverses `choice`/`score` option order and un-permutes posteriors; `views=3` adds a deterministic prose-template paraphrase pass, returning `view_agreement` and forcing `route = "review"` on disagreement.
-- **Persistent `TTTHead` + Split-Conformal Policy (`xlaya_fit` / `--fit-rows` / `policy_path`)**: Fits ridge-regression `TTTHead` weights (`heads.npz`), out-of-fold split-conformal thresholds (`calibration.json`), OOD feature centroids (`outbound` guard), `manifest.json`, and `questions.json` in seconds without neural backpropagation.
-- **Local Multimodal Support**: `VegaVision` for images, local ASR + decision heads for audio, and speech/frame contact sheets for video via `xlaya_predict` / `--image` / `--audio` / `--video`.
+- **Persistent `TTTHead` + Split-Conformal Policy (`xsieve_fit` / `xlaya_fit` / `--fit-rows` / `policy_path`)**: Fits ridge-regression `TTTHead` weights (`heads.npz`), out-of-fold split-conformal thresholds (`calibration.json`), OOD feature centroids (`outbound` guard), `manifest.json`, and `questions.json` in seconds without neural backpropagation.
+- **Local Multimodal Support**: `VegaVision` for images, local ASR + decision heads for audio, and speech/frame contact sheets for video via `xsieve_predict` / `xlaya_predict` / `--image` / `--audio` / `--video`.
 - **Strict Calibration Guardrail**: Always gate on `prediction_set`, `abstain`, `outbound`, `view_agreement`, and `route` (`"auto"` vs `"review"`) — never `action.act_probability` or `unbound`.
 
 ---

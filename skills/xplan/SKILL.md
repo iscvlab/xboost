@@ -47,8 +47,8 @@ Direct execution/debug → [`/xboost`](../xboost/SKILL.md) • Brief-then-execut
 * **Strict Opt-In [`/xobsidian`](../xobsidian/SKILL.md) Combinator (`/xplan /xobsidian`)**:
   * **Default (Without `/xobsidian`)**: Do not read from or write to any Obsidian vault.
   * **Opt-In (`/xplan /xobsidian` or `/xbrief /xplan /xobsidian`)**: Resolve `VAULT_ROOT` dynamically (`00 *Index*.md` → `Hub - *.md`) to pull reusable governing equations, SI unit bridges, or component contracts into the plan.
-* **Opt-In [`/xlaya`](../xlaya/SKILL.md) Sidecar (`/xplan /xlaya`)**:
-  * When planning across a large, unpinned documentation corpus, prefer warm `xlaya_triage` MCP first (CLI `laya_triage.py --mode shortlist` fallback) to shortlist relevant specification sections with zero context bloat.
+* **Opt-In [`/xsieve`](../xsieve/SKILL.md) Sidecar (`/xplan /xsieve`, alias `/xlaya`)**:
+  * When planning across a large, unpinned documentation corpus, prefer warm `xsieve_triage` MCP first (CLI `laya_triage.py --mode shortlist` fallback) to shortlist relevant specification sections with zero context bloat.
 * **Opt-In [`/xultra`](../xultra/SKILL.md) Dual-Phase Planner & Architect Scouts (`/xplan /xultra`)**:
   * Inside a split read-only Planner → write-capable Executor harness, the **Planner IS the Architect**—lock the `Shared Seam Header` directly and spawn `TypeName="research"` scouts *only* for multi-subsystem read breadth or genuine Law 2 `K`-paradigm ambiguity (avoid redundant single-path architect clones). Under standalone `/xplan /xultra` with real paradigm ambiguity, spawn `K` Orthogonal Architect Scouts (`Model="inherit"`, Vector A/B/C) paired with Refutation-First Seam & SSOT Critic(s) (or peer `@verifier` in active `/swarm`) to stress-test trade-offs, `UL-05` counter-anchors, and `UL-08` live-callable parity before synthesizing `implementation_plan.md`.
 

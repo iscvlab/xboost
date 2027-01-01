@@ -1,9 +1,9 @@
 ---
 name: xultra
 description: >
-  Lean Cognitive Strategy & Quality Layer atop Tier 0–5 engines (CLI/xlaya, Main-Thread, invoke_subagent, run_workflow, active /swarm, multi-milestone teams):
+  Lean Cognitive Strategy & Quality Layer atop Tier 0–5 engines (CLI/xsieve, Main-Thread, invoke_subagent, run_workflow, active /swarm, multi-milestone teams):
   N × K × C × T sizing, orthogonal priors, Shared Seam Header, and scoped Maker ≠ Checker (/xultra, /ultra).
-  Use when running /xultra or /ultra standalone or chained. Do NOT use for trivial 1-line edits or local triage (/xlaya).
+  Use when running /xultra or /ultra standalone or chained. Do NOT use for trivial 1-line edits or local triage (/xsieve).
 ---
 
 # XUltra Cognitive Strategy & Quality Layer (`/xultra`)
@@ -15,9 +15,9 @@ When `/xultra` (or `/ultra`) is invoked standalone or chained, operate as the **
 ## 1. Antigravity 2.0 Tier 0–5 Compute Ladder
 
 Route every step to the lowest tier that delivers full intelligence without context bloat or cold-start overhead:
-`Tier 0 (Law 1 CLI & /xlaya)` → `XUltra Strategy (N × K × C × T + Shared Seam Header)` → `Tier 1 (Direct Solo) | Tier 2 (invoke_subagent) | Tier 3 (run_workflow) | Tier 4 (Active /swarm) | Tier 5 (Multi-Milestone Team)` → `Scoped Maker ≠ Checker → Wave 2.5 Ratchet`
+`Tier 0 (Law 1 CLI & /xsieve)` → `XUltra Strategy (N × K × C × T + Shared Seam Header)` → `Tier 1 (Direct Solo) | Tier 2 (invoke_subagent) | Tier 3 (run_workflow) | Tier 4 (Active /swarm) | Tier 5 (Multi-Milestone Team)` → `Scoped Maker ≠ Checker → Wave 2.5 Ratchet`
 
-* **Tier 0 — Law 1 CLI & [`/xlaya`](../xlaya/SKILL.md) System 1**: Always run first (`0` LLM tokens, ms latency): `run_command`, `rg`, `python`, `sqlite3`, `verify_evidence.py`, `audit_engine.py`, `audit_workspace_docs.py`, `ocr_runner.py`, `xlaya_*` MCP. Prefer fast CLI/API probes (`gh`, `git`, `urllib`, `curl`) before any `/browser` scout.
+* **Tier 0 — Law 1 CLI & [`/xsieve`](../xsieve/SKILL.md) System 1**: Always run first (`0` LLM tokens, ms latency): `run_command`, `rg`, `python`, `sqlite3`, `verify_evidence.py`, `audit_engine.py`, `audit_workspace_docs.py`, `ocr_runner.py`, `xsieve_*` MCP. Prefer fast CLI/API probes (`gh`, `git`, `urllib`, `curl`) before any `/browser` scout.
 * **Tier 1 — Direct Main-Thread + Deterministic Proof**: User's full-power model with 100% warm context. Keep work solo strictly by **structural coupling**—localized 1-seam edits with `0` design ambiguity OR strictly sequential / tightly coupled shared-state work backed by an executed Tier 0 CLI/test check (never hold back parallel fan-out on separable work just to conserve tokens, and never fan out work you can finish directly faster than you can brief and merge it).
   * **Dual-Phase Planner → Executor Harness**: Inside a split read-only Planner → write-capable Executor loop, the **Planner IS the Architect**—lock the `Shared Seam Header` directly and spawn `TypeName="research"` scouts *only* for multi-subsystem read breadth or genuine Law 2 `K`-paradigm ambiguity (never redundant single-path architect clones); the **Executor** runs Builders + Wave 2 Scoped `Maker ≠ Checker` Blind Critics.
 * **Tier 2 — `invoke_subagent`**: One-shot isolated workers using exact PascalCase args (`Prompt`, `Role`, `TypeName="research"|"self"|"browser"`, `Model="inherit"|"flash_lite"|"flash"|"pro"`, `Workspace="inherit"|"share"|"branch"`). Use for independent scouts, bounded `< 30s` browser probes (`TypeName="browser", Model="flash"` per host rule), or a single Blind Critic. Lock `Model="inherit"` as the Quality-First default—never downgrade reasoning, coding, or auditing to `flash`/`flash_lite` (reserve `flash`/`flash_lite` strictly for trivial mechanical extraction); never ask read-only `TypeName="research"` to write files.
@@ -57,7 +57,7 @@ Derive topology structurally—never hardcode arbitrary headcount or word quotas
 
 **Pre-Flight Contract** *(merge into 1 unified contract box when chained with [`/xboost`](../xboost/SKILL.md) or [`/xdeep-research`](../xdeep-research/SKILL.md))*:
 > **⚡ XUltra Contract** — `[K-Vector | N-Shard | Multi-Stage DAG | T-Gen Ratchet]` (`Tier 1|2|3|4|5`, `N × K × C × T`)
-> • **Tier 0 Pre-Gate & Stages**: `<CLI / /xlaya check + causal stage order>`
+> • **Tier 0 Pre-Gate & Stages**: `<CLI / /xsieve check + causal stage order>`
 > • **Wave 1 Generators**: `<Roles, priors/shards, Shared Seam Header, disjoint paths/workspaces>`
 > • **Wave 2 Verification (`Maker ≠ Checker`)**: `<Inline CLI proof OR Wave 2A Critic shards → Wave 2B Main Checker>`
 
@@ -88,7 +88,7 @@ Derive topology structurally—never hardcode arbitrary headcount or word quotas
 ## 4. Canonical Stage DAG & Core Combo Pointers
 
 Sort chained slash commands into strict causal order regardless of prompt order:
-`Stage 1: Context (/xbrief + /xcontext + /xobsidian + /xlaya)` → `Stage 2: Research (/xdeep-research + /xlaya)` → `Stage 3: Plan, Build & Relay (/xplan → /xboost; two-stage relay via /xrelay)` → `Stage 4: Sync, Author & Ship (/xsync + /xlearn + /xcreate-skill + /xpublish + /xkickoff)`
+`Stage 1: Context (/xbrief + /xcontext + /xobsidian + /xsieve)` → `Stage 2: Research (/xdeep-research + /xsieve)` → `Stage 3: Plan, Build & Relay (/xplan → /xboost; two-stage relay via /xrelay)` → `Stage 4: Sync, Author & Ship (/xsync + /xlearn + /xcreate-skill + /xpublish + /xkickoff)`
 
 | Chained Skill(s) | Wave 1 Strategy | Wave 2 Verification Gate |
 | :--- | :--- | :--- |
@@ -97,7 +97,7 @@ Sort chained slash commands into strict causal order regardless of prompt order:
 | **[`/xrelay`](../xrelay/SKILL.md)** | Stage 0 pin (`low\|mid\|full`) + warm Stage 1 (`STAGE1_PREAUDIT.md`, `claims.json` in `mid\|full`) → Gate 2 → `low` single cold pass OR `mid\|full` Stage 2A `run_workflow` debunk → Gate 2.5 | `mid\|full` Stage 3A `run_workflow` (+ optional read-only `/codex`) + Completeness Critic → Stage 3B main-agent serial land-back & live re-run |
 | **[`/xdeep-research`](../xdeep-research/SKILL.md)** | Fault-isolated `run_workflow` (`model="inherit"`) or `/swarm` harvesters (`tasks:[...]`) | `verify_evidence.py` + Refutation-First Blind Auditor(s) → Wave 3.5 (`≤ 3` rounds) |
 | **[`/xsync`](../xsync/SKILL.md) / [`/xlearn`](../xlearn/SKILL.md) / [`/xcreate-skill`](../xcreate-skill/SKILL.md) / [`/xpublish`](../xpublish/SKILL.md)** | Locked Delta Header shards, Playbook ratchets, or audit scouts | `audit_workspace_docs.py` / Counter-Domain Critic / `audit_engine.py` |
-| **[`/xlaya`](../xlaya/SKILL.md) / [`/xocr`](../xocr/SKILL.md) / [`/xobsidian`](../xobsidian/SKILL.md) / [`/xcontext`](../xcontext/SKILL.md) / [`/xkickoff`](../xkickoff/SKILL.md)** | Tier 0 shortlist, `--pages` OCR splits, Bridge Matrix (opt-in), or session telemetry/handoff | Exact `#L` focus, `garble_ratio == 0.0`, `BROKEN=0 / ORPHANS=0`, clean handoff |
+| **[`/xsieve`](../xsieve/SKILL.md) / [`/xocr`](../xocr/SKILL.md) / [`/xobsidian`](../xobsidian/SKILL.md) / [`/xcontext`](../xcontext/SKILL.md) / [`/xkickoff`](../xkickoff/SKILL.md)** | Tier 0 shortlist, `--pages` OCR splits, Bridge Matrix (opt-in), or session telemetry/handoff | Exact `#L` focus, `garble_ratio == 0.0`, `BROKEN=0 / ORPHANS=0`, clean handoff |
 
 ---
 

@@ -21,7 +21,7 @@ Red failure modes prevented:
 
 ## When Not to Use
 
-Kickoff prompt → [`/xkickoff`](../xkickoff/SKILL.md) • Doc sync → [`/xsync`](../xsync/SKILL.md) • Planning → [`/xplan`](../xplan/SKILL.md) • Deep research → [`/xdeep-research`](../xdeep-research/SKILL.md) • Skill authoring → [`/xcreate-skill`](../xcreate-skill/SKILL.md) • Playbook ratchet → [`/xlearn`](../xlearn/SKILL.md) • Implementation/debug → [`/xboost`](../xboost/SKILL.md) • Doc briefing → [`/xbrief`](../xbrief/SKILL.md) • Local triage → [`/xlaya`](../xlaya/SKILL.md) • Parallel/swarm offloading → [`/xultra`](../xultra/SKILL.md) • Two-stage relay → [`/xrelay`](../xrelay/SKILL.md).
+Kickoff prompt → [`/xkickoff`](../xkickoff/SKILL.md) • Doc sync → [`/xsync`](../xsync/SKILL.md) • Planning → [`/xplan`](../xplan/SKILL.md) • Deep research → [`/xdeep-research`](../xdeep-research/SKILL.md) • Skill authoring → [`/xcreate-skill`](../xcreate-skill/SKILL.md) • Playbook ratchet → [`/xlearn`](../xlearn/SKILL.md) • Implementation/debug → [`/xboost`](../xboost/SKILL.md) • Doc briefing → [`/xbrief`](../xbrief/SKILL.md) • Local triage → [`/xsieve`](../xsieve/SKILL.md) • Parallel/swarm offloading → [`/xultra`](../xultra/SKILL.md) • Two-stage relay → [`/xrelay`](../xrelay/SKILL.md).
 
 ---
 

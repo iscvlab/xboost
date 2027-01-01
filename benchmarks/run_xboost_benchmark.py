@@ -40,7 +40,7 @@ XBOOST_15_NAMES = [
     "xcreate-skill",
     "xdeep-research",
     "xkickoff",
-    "xlaya",
+    "xsieve",
     "xlearn",
     "xmouse",
     "xobsidian",
@@ -406,7 +406,7 @@ def run_exp2_context_compression_benchmark(warmup: int = 3, trials: int = 30) ->
 
 def run_exp3_xlaya_triage_speed(warmup: int = 3, trials: int = 30) -> Dict[str, Any]:
     """Experiment 3: Benchmark /xlaya heading chunking & section shortlisting latency across 30 trials."""
-    laya_script_dir = SKILLS_DIR / "xlaya" / "scripts"
+    laya_script_dir = SKILLS_DIR / "xsieve" / "scripts"
     if str(laya_script_dir) not in sys.path:
         sys.path.insert(0, str(laya_script_dir))
     import laya_triage  # type: ignore
@@ -697,7 +697,7 @@ def run_exp6_transcript_token_economics() -> Dict[str, Any]:
         "/xdeep-research": "xdeep-research", "/xresearch": "xdeep-research",
         "/deep-researchx": "xdeep-research", "/deep-research": "xdeep-research", "/researchx": "xdeep-research",
         "/xkickoff": "xkickoff", "/kickoffx": "xkickoff",
-        "/xlaya": "xlaya", "/layax": "xlaya",
+        "/xsieve": "xsieve", "/xlaya": "xsieve", "/layax": "xsieve",
         "/xlearn": "xlearn", "/learnx": "xlearn", "/learn": "xlearn",
         "/xmouse": "xmouse", "/mousex": "xmouse",
         "/xobsidian": "xobsidian", "/obsidianx": "xobsidian",

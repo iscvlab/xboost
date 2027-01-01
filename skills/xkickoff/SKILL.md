@@ -13,7 +13,7 @@ Prepare a seamless, zero-loss transition from a compacted or ending conversation
 This skill performs a three-way bridge:
 1. **Doc Sync Verification**: Ensures decisions made in this session are committed to documentation before exiting.
 2. **Strategic Options Formulation**: Analyzes active roadmaps to offer orthogonal, roadmap-grounded next-step paths.
-3. **Pristine Kickoff Prompt Generation**: Assembles a self-contained prompt block containing locked invariants, active file paths, falsified dead ends, and task-matched `/x*` slash commands ([`/xbrief`](../xbrief/SKILL.md), [`/xplan`](../xplan/SKILL.md), [`/xdeep-research`](../xdeep-research/SKILL.md), [`/xlaya`](../xlaya/SKILL.md), [`/xobsidian`](../xobsidian/SKILL.md), [`/xboost`](../xboost/SKILL.md), [`/xsync`](../xsync/SKILL.md), [`/xlearn`](../xlearn/SKILL.md), [`/xcreate-skill`](../xcreate-skill/SKILL.md), [`/xpublish`](../xpublish/SKILL.md), [`/xultra`](../xultra/SKILL.md), [`/xrelay`](../xrelay/SKILL.md), `/swarm`, `/goal`) for the new chat.
+3. **Pristine Kickoff Prompt Generation**: Assembles a self-contained prompt block containing locked invariants, active file paths, falsified dead ends, and task-matched `/x*` slash commands ([`/xbrief`](../xbrief/SKILL.md), [`/xplan`](../xplan/SKILL.md), [`/xdeep-research`](../xdeep-research/SKILL.md), [`/xsieve`](../xsieve/SKILL.md), [`/xobsidian`](../xobsidian/SKILL.md), [`/xboost`](../xboost/SKILL.md), [`/xsync`](../xsync/SKILL.md), [`/xlearn`](../xlearn/SKILL.md), [`/xcreate-skill`](../xcreate-skill/SKILL.md), [`/xpublish`](../xpublish/SKILL.md), [`/xultra`](../xultra/SKILL.md), [`/xrelay`](../xrelay/SKILL.md), `/swarm`, `/goal`) for the new chat.
 
 Portable across any AI coding agent (cloud, IDE, CLI, or local LLM) across Windows, macOS, and Linux.
 
@@ -82,16 +82,16 @@ Determine which path applies based on how the user invoked `/xkickoff` (or `/kic
 ### Step 3: Pristine Kickoff Prompt Synthesis & Smart Command Selector
 
 #### A. Task-Smart Recommended Execution Command Selector
-Select the exact `/x*` slash command pipeline for the bottom of the Kickoff Prompt based on the next session's workload (keeping pinned-file builds lean, while activating [`/xlaya`](../xlaya/SKILL.md) when unpinned corpora exceed the single-read or 8-file briefing window or need semantic contradiction sweeps):
+Select the exact `/x*` slash command pipeline for the bottom of the Kickoff Prompt based on the next session's workload (keeping pinned-file builds lean, while activating [`/xsieve`](../xsieve/SKILL.md) when unpinned corpora exceed the single-read or 8-file briefing window or need semantic contradiction sweeps):
 
 | Next Session Task Archetype | Recommended Command Line to Generate |
 | :--- | :--- |
 | **Standard Build / Debug / Solver / UI** *(Target files already pinned)* | [`/xbrief`](../xbrief/SKILL.md) `"[2-3 Word Title]"` [`/xboost`](../xboost/SKILL.md) `/goal` |
 | **Architecture & Design Decision First** *(Needs architecture & decision plan)* | [`/xbrief`](../xbrief/SKILL.md) `"[2-3 Word Title]"` [`/xplan`](../xplan/SKILL.md) |
 | **Primary-Source API / Formula / DB Lookup → Implementation** | [`/xbrief`](../xbrief/SKILL.md) `"[2-3 Word Title]"` [`/xdeep-research`](../xdeep-research/SKILL.md) [`/xboost`](../xboost/SKILL.md) `/goal` |
-| **Multi-File Doc Sync / Semantic Conflict Audit** | [`/xbrief`](../xbrief/SKILL.md) `"[2-3 Word Title]"` [`/xsync`](../xsync/SKILL.md) [`/xlaya`](../xlaya/SKILL.md) |
-| **Post-Session Compound Learning / Playbook Ratchet** | [`/xbrief`](../xbrief/SKILL.md) `"[2-3 Word Title]"` [`/xlearn`](../xlearn/SKILL.md) [`/xlaya`](../xlaya/SKILL.md) |
-| **Large Unpinned Corpus / Deep Research / Dataset Triage** | [`/xbrief`](../xbrief/SKILL.md) `"[2-3 Word Title]"` [`/xdeep-research`](../xdeep-research/SKILL.md) [`/xlaya`](../xlaya/SKILL.md) [`/xboost`](../xboost/SKILL.md) `/goal` *(or `/xbrief "[2-3 Word Title]" /xlaya`)* |
+| **Multi-File Doc Sync / Semantic Conflict Audit** | [`/xbrief`](../xbrief/SKILL.md) `"[2-3 Word Title]"` [`/xsync`](../xsync/SKILL.md) [`/xsieve`](../xsieve/SKILL.md) |
+| **Post-Session Compound Learning / Playbook Ratchet** | [`/xbrief`](../xbrief/SKILL.md) `"[2-3 Word Title]"` [`/xlearn`](../xlearn/SKILL.md) [`/xsieve`](../xsieve/SKILL.md) |
+| **Large Unpinned Corpus / Deep Research / Dataset Triage** | [`/xbrief`](../xbrief/SKILL.md) `"[2-3 Word Title]"` [`/xdeep-research`](../xdeep-research/SKILL.md) [`/xsieve`](../xsieve/SKILL.md) [`/xboost`](../xboost/SKILL.md) `/goal` *(or `/xbrief "[2-3 Word Title]" /xsieve`)* |
 | **Release Pre-Flight / Upstream PR / Global Skill Landing** | [`/xbrief`](../xbrief/SKILL.md) `"[2-3 Word Title]"` [`/xpublish`](../xpublish/SKILL.md) *(or [`/xcreate-skill`](../xcreate-skill/SKILL.md) for Tier B / Mode A–B)* |
 | **Multi-Vector / Sharded / Ratchet Compute Strategy** *(Tiers 2–3)* | Append [`/xultra`](../xultra/SKILL.md) (e.g., `/xbrief "[2-3 Word Title]" /xboost /xultra /goal` or `/xdeep-research /xboost /xultra /goal`) |
 | **Collaborative Multi-Area Build / Parallel Workstreams** *(Tier 4 peer handoffs & isolated workspaces)* | Lead with `/swarm` (e.g., `/swarm /xbrief "[2-3 Word Title]" /xboost /xultra /goal`) |

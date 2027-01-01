@@ -9,6 +9,7 @@ exclusively to `_JSONRPC_OUT`) and thread-safe idle VRAM auto-unload lifecycle m
 
 import ast
 import contextlib
+import copy
 import ctypes
 import importlib
 import json
@@ -960,6 +961,25 @@ _XSIEVE_TO_XLAYA_TOOL_ALIASES: Dict[str, str] = {
 }
 
 
+def build_xsieve_tools() -> List[Dict[str, Any]]:
+    """Return a deep copy of `MCP_TOOLS` with canonical `xsieve_*` tool names."""
+    out: List[Dict[str, Any]] = []
+    for tool in MCP_TOOLS:
+        cloned = copy.deepcopy(tool)
+        tname = str(cloned.get("name", ""))
+        if tname.startswith("xlaya_"):
+            cloned["name"] = "xsieve_" + tname[len("xlaya_"):]
+        out.append(cloned)
+    return out
+
+
+def _resolve_canonical_identity(canonical: str) -> Tuple[str, List[Dict[str, Any]], str]:
+    """Return `(server_name, tools_list, tool_prefix)` for `'xlaya'` or `'xsieve'`."""
+    if canonical == "xsieve":
+        return ("xsieve-mcp", build_xsieve_tools(), "xsieve")
+    return ("xlaya-mcp", MCP_TOOLS, "xlaya")
+
+
 def dispatch_mcp_tool(name: str, arguments: Dict[str, Any]) -> Dict[str, Any]:
     """
     Dispatch an MCP tool call by name under `_SERVER_LOCK` and `redirect_stdout(sys.stderr)`
@@ -1171,12 +1191,18 @@ def _negotiate_protocol_version(requested: Any) -> str:
     return PROTOCOL_VERSION_LATEST
 
 
-def handle_jsonrpc_request(req: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+def handle_jsonrpc_request(
+    req: Dict[str, Any],
+    *,
+    server_name: str = "xlaya-mcp",
+    tools: Optional[List[Dict[str, Any]]] = None,
+) -> Optional[Dict[str, Any]]:
     """Process a single JSON-RPC 2.0 request and return the response dictionary (or `None`)."""
     method = str(req.get("method", ""))
     req_id = req.get("id")
     raw_params = req.get("params")
     params = raw_params if isinstance(raw_params, dict) else {}
+    active_tools = MCP_TOOLS if tools is None else tools
 
     if method == "notifications/initialized" or (method.startswith("notifications/") and req_id is None):
         return None
@@ -1189,7 +1215,7 @@ def handle_jsonrpc_request(req: Dict[str, Any]) -> Optional[Dict[str, Any]]:
             "result": {
                 "protocolVersion": negotiated_version,
                 "capabilities": {"tools": {}},
-                "serverInfo": {"name": "xlaya-mcp", "version": __version__},
+                "serverInfo": {"name": server_name, "version": __version__},
             },
         }
 
@@ -1200,7 +1226,7 @@ def handle_jsonrpc_request(req: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         return {
             "jsonrpc": "2.0",
             "id": req_id,
-            "result": {"tools": MCP_TOOLS},
+            "result": {"tools": active_tools},
         }
 
     if method == "tools/call":
@@ -1252,8 +1278,14 @@ def handle_jsonrpc_request(req: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     }
 
 
-def run_self_check() -> Dict[str, Any]:
+def run_self_check(
+    *,
+    server_name: str = "xlaya-mcp",
+    tools: Optional[List[Dict[str, Any]]] = None,
+) -> Dict[str, Any]:
     """Validate JSON-RPC `initialize` negotiation + `tools/list` schema & `annotations` without stdin."""
+    active_tools = MCP_TOOLS if tools is None else tools
+    prefix = "xsieve" if server_name == "xsieve-mcp" else "xlaya"
     init_cases = (
         ({}, PROTOCOL_VERSION_LATEST),
         ({"protocolVersion": "2025-03-26"}, "2025-03-26"),
@@ -1262,7 +1294,9 @@ def run_self_check() -> Dict[str, Any]:
     )
     for idx, (init_params, expected_proto) in enumerate(init_cases, start=1):
         init_resp = handle_jsonrpc_request(
-            {"jsonrpc": "2.0", "id": idx, "method": "initialize", "params": init_params}
+            {"jsonrpc": "2.0", "id": idx, "method": "initialize", "params": init_params},
+            server_name=server_name,
+            tools=active_tools,
         )
         got_proto = (init_resp or {}).get("result", {}).get("protocolVersion")
         if got_proto != expected_proto:
@@ -1271,31 +1305,43 @@ def run_self_check() -> Dict[str, Any]:
                 f"expected {expected_proto!r}, got {got_proto!r}"
             )
         server_info = (init_resp or {})["result"].get("serverInfo", {})
-        if server_info.get("name") != "xlaya-mcp" or server_info.get("version") != __version__:
+        if server_info.get("name") != server_name or server_info.get("version") != __version__:
             raise RuntimeError("initialize serverInfo check failed")
 
-    notif_resp = handle_jsonrpc_request({"jsonrpc": "2.0", "method": "notifications/initialized"})
+    notif_resp = handle_jsonrpc_request(
+        {"jsonrpc": "2.0", "method": "notifications/initialized"},
+        server_name=server_name,
+        tools=active_tools,
+    )
     if notif_resp is not None:
         raise RuntimeError("notifications/initialized must return None")
 
-    ping_resp = handle_jsonrpc_request({"jsonrpc": "2.0", "id": 10, "method": "ping"})
+    ping_resp = handle_jsonrpc_request(
+        {"jsonrpc": "2.0", "id": 10, "method": "ping"},
+        server_name=server_name,
+        tools=active_tools,
+    )
     if not ping_resp or ping_resp.get("result") != {}:
         raise RuntimeError("ping check failed")
 
-    list_resp = handle_jsonrpc_request({"jsonrpc": "2.0", "id": 11, "method": "tools/list"})
-    tools = (list_resp or {}).get("result", {}).get("tools", [])
+    list_resp = handle_jsonrpc_request(
+        {"jsonrpc": "2.0", "id": 11, "method": "tools/list"},
+        server_name=server_name,
+        tools=active_tools,
+    )
+    listed_tools = (list_resp or {}).get("result", {}).get("tools", [])
     expected_names = [
-        "xlaya_status",
-        "xlaya_triage",
-        "xlaya_predict",
-        "xlaya_fit",
-        "xlaya_preload",
-        "xlaya_unload",
+        f"{prefix}_status",
+        f"{prefix}_triage",
+        f"{prefix}_predict",
+        f"{prefix}_fit",
+        f"{prefix}_preload",
+        f"{prefix}_unload",
     ]
-    actual_names = [t.get("name") for t in tools]
+    actual_names = [t.get("name") for t in listed_tools]
     if actual_names != expected_names:
         raise RuntimeError(f"tools/list mismatch: expected {expected_names}, got {actual_names}")
-    for tool in tools:
+    for tool in listed_tools:
         schema = tool.get("inputSchema", {})
         if schema.get("type") != "object" or not isinstance(schema.get("properties"), dict):
             raise RuntimeError(f"Invalid inputSchema for tool {tool.get('name')}")
@@ -1313,11 +1359,11 @@ def run_self_check() -> Dict[str, Any]:
     if not unknown_resp or unknown_resp.get("error", {}).get("code") != -32601:
         raise RuntimeError("unknown method -32601 check failed")
 
-    st_res = dispatch_mcp_tool("xlaya_status", {"profile": "nano", "agent_tier": "31b-deep"})
+    st_res = dispatch_mcp_tool(f"{prefix}_status", {"profile": "nano", "agent_tier": "31b-deep"})
     if st_res.get("agent_tier") != "31b-deep":
-        raise RuntimeError("xlaya_status agent_tier dispatch parity failed")
+        raise RuntimeError(f"{prefix}_status agent_tier dispatch parity failed")
     tg_res = dispatch_mcp_tool(
-        "xlaya_predict",
+        f"{prefix}_predict",
         {
             "query": "What is the current weather forecast in Seattle in celsius?",
             "tools": [
@@ -1337,12 +1383,12 @@ def run_self_check() -> Dict[str, Any]:
         },
     )
     if tg_res.get("decision") != "tool_call":
-        raise RuntimeError(f"xlaya_predict tool_gate self-check failed: {tg_res}")
+        raise RuntimeError(f"{prefix}_predict tool_gate self-check failed: {tg_res}")
     _cancel_idle_timer()
 
     return {
         "ok": True,
-        "server": "xlaya-mcp",
+        "server": server_name,
         "version": __version__,
         "protocolVersion": PROTOCOL_VERSION_LATEST,
         "supportedProtocolVersions": list(SUPPORTED_PROTOCOL_VERSIONS),
@@ -1400,6 +1446,16 @@ def main(argv: Optional[List[str]] = None) -> int:
     sys.dont_write_bytecode = True
     args = list(sys.argv[1:] if argv is None else argv)
 
+    canonical = "xlaya"
+    for idx, tok in enumerate(args):
+        if tok == "--canonical" and idx + 1 < len(args):
+            canonical = args[idx + 1].strip().lower()
+        elif tok.startswith("--canonical="):
+            canonical = tok.split("=", 1)[1].strip().lower()
+    if canonical not in ("xlaya", "xsieve"):
+        raise ValueError(f"Unsupported --canonical value: {canonical!r} (expected 'xlaya' or 'xsieve')")
+    server_name, active_tools, _ = _resolve_canonical_identity(canonical)
+
     prev_stdout = sys.stdout
     prev_jsonrpc_out = _JSONRPC_OUT
     _JSONRPC_OUT = prev_stdout
@@ -1410,7 +1466,7 @@ def main(argv: Optional[List[str]] = None) -> int:
 
     try:
         if "--self-check" in args:
-            summary = run_self_check()
+            summary = run_self_check(server_name=server_name, tools=active_tools)
             _JSONRPC_OUT.write(json.dumps(summary, ensure_ascii=False) + "\n")
             _JSONRPC_OUT.flush()
             return 0
@@ -1433,13 +1489,13 @@ def main(argv: Optional[List[str]] = None) -> int:
             try:
                 req = json.loads(line)
             except json.JSONDecodeError as exc:
-                sys.stderr.write(f"[xlaya-mcp] ignoring malformed JSON frame: {exc}\n")
+                sys.stderr.write(f"[{server_name}] ignoring malformed JSON frame: {exc}\n")
                 sys.stderr.flush()
                 continue
             if not isinstance(req, dict):
                 continue
             with _IO_LOCK:
-                resp = handle_jsonrpc_request(req)
+                resp = handle_jsonrpc_request(req, server_name=server_name, tools=active_tools)
                 if resp is not None:
                     _JSONRPC_OUT.write(json.dumps(resp, ensure_ascii=False) + "\n")
                     _JSONRPC_OUT.flush()

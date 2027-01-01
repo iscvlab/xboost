@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# XBoost Composable Agent Skills (v3.7.0) - Universal Installer (macOS & Linux) - iscvlab/xboost
+# XBoost Composable Agent Skills (v3.9.0) - Universal Installer (macOS & Linux) - iscvlab/xboost
 # Links the 16-skill XBoost (/x*) suite into Claude Code (~/.claude/skills), Grok (~/.grok/skills),
 # Gemini/Antigravity (~/.gemini/config/skills), and Cursor/Codex (~/.agents/skills).
 
@@ -12,13 +12,13 @@ LEGACY_DIRS=(
     "xpublish-audit" "xpublish-qgis"
     "boostx" "briefx" "contextx" "create-skillx" "deep-researchx"
     "kickoffx" "layax" "learnx" "mousex" "obsidianx" "ocrx" "planx" "publishx-audit"
-    "publishx-qgis" "researchx" "syncx" "ultrax" "unlimited-ocr"
+    "publishx-qgis" "researchx" "syncx" "ultrax" "unlimited-ocr" "xlaya"
     "brief" "context" "create-skill" "deep-research" "kickoff" "laya"
     "obsidian-vault" "ocr" "publish-audit" "publish-qgis" "research" "update-doc"
 )
 
 echo "============================================================"
-echo "  ⚡ XBoost Agent Skills (v3.7.0) - Universal Installer"
+echo "  ⚡ XBoost Agent Skills (v3.9.0) - Universal Installer"
 echo "============================================================"
 echo "Source: $SKILLS_SRC"
 
@@ -213,5 +213,5 @@ fi
 
 echo ""
 echo "============================================================"
-echo "  ✓ XBoost v3.7.0 Installation Complete! All 16 /x* skills ready."
+echo "  ✓ XBoost v3.9.0 Installation Complete! All 16 /x* skills ready."
 echo "============================================================"
