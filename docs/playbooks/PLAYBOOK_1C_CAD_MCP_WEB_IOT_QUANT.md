@@ -29,8 +29,8 @@
 
 | Public Repository | Primary Patterns | Scope & Key Invariants |
 | :--- | :---: | :--- |
-| [`iscvlab/xboost`](https://github.com/iscvlab/xboost) | `UL-01..08`, `PAT-*`, `FALS-01..34`, `GOV-01..11` | 16 composable `/x*` skills, 11 deterministic Python CLI/MCP engines (`28,901` LOC), 5-Shard `L1+L2` Playbooks |
+| [`iscvlab/xboost`](https://github.com/iscvlab/xboost) | `UL-01..08`, `PAT-*`, `FALS-01..36`, `GOV-01..11` | 16 composable `/x*` skills, 12 deterministic Python CLI/MCP engines (`34,965` LOC), 5-Shard `L1+L2` Playbooks |
 | [`iscvlab/mcp-bridges`](https://github.com/iscvlab/mcp-bridges) | `PAT-MCP-01`, `PAT-CAD-01`, `PAT-CAD-04`, `OPT-PBR-01` | 8 LIVE CAD/GIS/Design MCP bridges (AutoCAD `/cad`, QGIS, Rhino 3D, Grasshopper, Illustrator, Figma — visual/deck patterns in `PLAYBOOK_1E`) |
 | [`iscvlab/iscv-chart-studio`](https://github.com/iscvlab/iscv-chart-studio) & [`iscvlab/iscv-live-preview`](https://github.com/iscvlab/iscv-live-preview) | `PAT-MCP-01` *(see `1E` for `PAT-WEB-01`)* | Antigravity 2.0 SEP-1865 MCP Apps (`v1.0.0 LIVE`, loopback SSE, WCAG 2.1, `0` `node_modules`) |
 | [`iscvlab/CanopyGIS`](https://github.com/iscvlab/CanopyGIS) & [`iscvlab/sse-space-syntax`](https://github.com/iscvlab/sse-space-syntax) | `PAT-CV-01`, `PAT-GPU-01`, `PAT-GRAPH-01..02`, `PAT-SEC-01` | Public `CanopyGIS v1.8.1` (`MillionTrees#184` `MERGED` `61e3e06`) & `SSE v1.2.2 LIVE` Rust/QGIS Space Syntax engine (`#6905`) |
-| [`iscvlab/xsieve`](https://github.com/iscvlab/xsieve) & [`iscvlab/xocr`](https://github.com/iscvlab/xocr) | `OPT-MOO-01`, `PAT-AGENT-01..02`, `PAT-OCR-01` | 5-profile System 1 → 1.5 semantic/code-graph triage (`v3.0.0 LIVE`) & hybrid CAD/PDF OCR (`v3.0.0 LIVE`, skill frozen `v2.4.0 MIT`) |
+| [`iscvlab/xsieve`](https://github.com/iscvlab/xsieve) & [`iscvlab/xocr`](https://github.com/iscvlab/xocr) | `OPT-MOO-01`, `PAT-AGENT-01..02`, `PAT-OCR-01` | 5-profile System 1 → 1.5 semantic/code-graph triage (`v3.1.0 LIVE`, DOI `25888194`) & hybrid CAD/PDF OCR (`v3.0.1 LIVE`, DOI `25835661`, skill frozen `v2.4.0 MIT`) |
