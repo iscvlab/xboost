@@ -25,9 +25,9 @@ import re  # noqa: E402
 import tempfile  # noqa: E402
 from pathlib import Path  # noqa: E402
 
-__version__ = "3.0.0"
+__version__ = "3.1.0"
 
-SKIP_DIRS = {".git", "node_modules", "__pycache__", ".venv", "venv", "dist", "build", ".obsidian"}
+SKIP_DIRS = {".git", ".pytest_cache", "node_modules", "__pycache__", ".venv", "venv", "dist", "build", ".obsidian"}
 FILE_EXTS = "py|md|json|jsonl|ps1|sh|cs|toml|yaml|yml|txt|js|ts|csv|cfg|ini|html"
 FILE_RE = re.compile(r"^(?!https?://)[\w.\-/]*[\w\-]\.(?:" + FILE_EXTS + r")$")
 MD_LINK_PY_RE = re.compile(r"\[[^\]]*\]\(([^)\s#?]+\.py)(?:[#?][^)]*)?\)")

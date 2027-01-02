@@ -1,22 +1,22 @@
 ---
 name: xsieve
 description: >-
-  XSieve v3.0 (ex-XLaya) 5-profile System 1→1.5 triage, A1+MC sieve & u_entropy cascade (/xsieve, /xlaya, /laya) via MCP/CLI.
+  XSieve v3.1 (ex-XLaya) 5-profile polyglot System 1→1.5 triage, A1+MC sieve & u_entropy cascade (/xsieve, /xlaya, /laya) via MCP/CLI.
   Use when chaining /xsync, /xbrief, /xdeep-research, /xpublish for choice/score/noul,
   --profile auto|nano|edge|workstation|max, --sieve-mode a1_mc|cascade, --agent-tier, or --vega.
   Do NOT use for authoring (/xboost) or exact regex search.
 ---
 
-# XSieve v3.0 (formerly XLaya) — Code-Graph Sieve, Conformal Cascade & Semantic Triage (`/xsieve`, `/xlaya`)
+# XSieve v3.1 (formerly XLaya) — Polyglot Code-Graph Sieve, Conformal Cascade & Semantic Triage (`/xsieve`, `/xlaya`)
 
-Local, non-autoregressive **5-profile System 1 → System 1.5 multi-chunk code-graph sieve (`A1+MC`), unsupervised file-entropy selective cascade (`u_entropy`), depth-allocated context packer (`[3,2,1,1,1]`), tool-schema gate, and conformal triage sidecar** (`/xsieve`, `/xlaya`, `/laya`) via warm [`scripts/xlaya_mcp_server.py`](scripts/xlaya_mcp_server.py) (`--canonical xsieve`, `6` tools, `~20–50 ms`, accepts both `xsieve_*` & `xlaya_*`) and CLI [`scripts/laya_triage.py`](scripts/laya_triage.py) (`v3.0.0`, [`resources/sieve_genomes.json`](resources/sieve_genomes.json), `MIT`). Runs on CUDA, Apple MPS, CPU, and `0 ms` pure-Python fallback.
+Local, non-autoregressive **5-profile System 1 → System 1.5 polyglot multi-chunk code-graph sieve (`A1+MC`, Python + 9 languages), unsupervised file-entropy selective cascade (`u_entropy`), depth-allocated context packer (`[3,2,1,1,1]`), tool-schema gate, and conformal triage sidecar** (`/xsieve`, `/xlaya`, `/laya`) via warm [`scripts/xlaya_mcp_server.py`](scripts/xlaya_mcp_server.py) (`--canonical xsieve`, `6` tools, `~20–50 ms`, accepts both `xsieve_*` & `xlaya_*`) and CLI [`scripts/laya_triage.py`](scripts/laya_triage.py) (`v3.1.0`, [`resources/sieve_genomes.json`](resources/sieve_genomes.json), `MIT`). Runs on CUDA, Apple MPS, CPU, and `0 ms` pure-Python fallback.
 
 > [!IMPORTANT]
 > **Question Schema Required (No `/goal` Loop)**: Deterministic encoder forward pass (`output_tokens: 0`) — always pass `--query`, `--ssot`, `--labels`, or `questions={...}`. Internal simplex/Platt calibration math, sequence-room limits, and Python `laya` SDK examples live in [`references/architecture.md`](references/architecture.md).
 
 ---
 
-## 1. Cascade, Profiles & `v3.0` Sieve Guardrails
+## 1. Cascade, Profiles & `v3.1` Sieve Guardrails
 
 **Cascade**: `Docs / Code / Media` → **Stage 0** (AST/Brace Sieve + `A1+MC` Second-Max Evidence `s_f = s_(1) + β·max(0, s_(2))`) → **Stage 1** (`Laya` `en`/`typed`/`ensemble`/`multi` or `u_entropy` Selective Cascade escalation, `0` output tok) → *explicit `vega=True` / `--vega` (`views=3` auto-triggers on `max + vega`)* → **Stage 2** (`vega-U` + Views `1..3` + Policy) → **System 2** (`read_file` / `edit_file` on flagged `#L<start>-L<end>` spans).
 
@@ -62,7 +62,7 @@ python "<SKILL_DIR>/scripts/laya_triage.py" --fit-rows labeled.jsonl --questions
 python "<SKILL_DIR>/scripts/laya_triage.py" --image diagram.png --questions-file vision_q.json --vega-model 4b
 python "<SKILL_DIR>/scripts/laya_triage.py" --self-test
 
-# v3.0 Tier 0 (stdlib, 0 tokens): doc-vs-code drift (skips CHANGELOG/HISTORY by default; exit 1 on --strict drift, 2 on I/O error) & spec-readiness
+# v3.1 Tier 0 (stdlib, 0 tokens): doc-vs-code drift (skips CHANGELOG/HISTORY/.pytest_cache by default; exit 1 on --strict drift, 2 on I/O error) & spec-readiness
 python "<SKILL_DIR>/scripts/doc_drift.py" <repo> --mode doc_drift --strict
 python "<SKILL_DIR>/scripts/doc_drift.py" <plan_or_dir> --mode spec_readiness --json
 ```

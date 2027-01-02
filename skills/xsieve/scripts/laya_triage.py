@@ -2,7 +2,7 @@
 """
 laya_triage.py / xsieve.triage — 3-Stage System 1 → System 1.5 Semantic Triage,
 Multi-Chunk Code-Graph Sieve (A1+MC), Entropy-Calibrated Selective Cascade & Conformal Engine.
-Part of XSieve v3.0.0 (formerly XLaya, MIT License).
+Part of XSieve v3.1.0 (formerly XLaya, MIT License).
 
 Architecture:
 - Stage 0 (Deterministic Chunker + Cross-Regime AST Code-Graph & Evolved Matrix Sieve):
@@ -45,13 +45,14 @@ import sys
 import tempfile
 import threading
 import time
+import tokenize
 import warnings
 import zlib
 from collections import Counter, OrderedDict
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple, Union
 
-__version__ = "3.0.0"
+__version__ = "3.1.0"
 
 
 def _ensure_utf8_stream(stream: Any) -> None:
@@ -123,6 +124,36 @@ WEB_CODE_PATTERN = (
 _BRACE_CODE_EXTS = frozenset(
     {".js", ".jsx", ".ts", ".tsx", ".mjs", ".css", ".cs", ".go", ".rs", ".sql"}
 )
+_POLYGLOT_CPP_EXTS = frozenset({".c", ".h", ".cc", ".cpp", ".cxx", ".hpp", ".hh", ".hxx"})
+_POLYGLOT_JS_TS_EXTS = frozenset({".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".mts", ".cts"})
+_POLYGLOT_BRACE_EXTS = (
+    _POLYGLOT_JS_TS_EXTS
+    | _POLYGLOT_CPP_EXTS
+    | frozenset({".go", ".rs", ".java", ".php", ".cs", ".css", ".sql"})
+)
+_RUBY_EXTS = frozenset({".rb"})
+_POLYGLOT_CODE_EXTS = frozenset({".py", ".pyi", ".y", ".l"}) | _POLYGLOT_BRACE_EXTS | _RUBY_EXTS
+POLYGLOT_CODE_PATTERN = (
+    "*.py,*.pyi,*.js,*.jsx,*.mjs,*.cjs,*.ts,*.tsx,*.mts,*.cts,"
+    "*.go,*.rs,*.java,*.php,*.rb,*.c,*.h,*.cc,*.cpp,*.cxx,*.hpp,*.hh,*.hxx,"
+    "*.cs,*.css,*.sql,*.y,*.l,"
+    "*.md,*.markdown,*.txt,*.json,*.jsonl,*.yaml,*.yml,*.toml,*.html,*.xml,"
+    "*.conf,*.neon,*.feature,*.grammar"
+)
+VALID_PARSER_POLICIES = frozenset({"legacy", "polyglot"})
+
+
+def _normalize_parser_policy(parser_policy: Optional[str], pattern: str = "") -> str:
+    if parser_policy is not None and str(parser_policy).strip():
+        norm = str(parser_policy).strip().lower()
+        if norm not in VALID_PARSER_POLICIES:
+            raise ValueError(
+                f"Unsupported parser_policy {parser_policy!r}; expected 'legacy' or 'polyglot'."
+            )
+        return norm
+    return "polyglot" if (pattern or "").strip().lower() == "polyglot" else "legacy"
+
+
 DEFAULT_CONFORMAL_Q_HAT = 0.5885
 XLAYA_PROFILES = ("auto", "nano", "edge", "workstation", "max")
 XLAYA_AGENT_TIERS = ("auto", "e4b-sniper", "31b-deep")
@@ -1453,12 +1484,13 @@ def preload_models(
 
 def unload_models() -> Dict[str, Any]:
     """Evict all cached models and chunk/genome/prerank caches and reclaim CPU RAM and CUDA VRAM."""
-    global _TEXT_CHUNK_CACHE_BYTES
+    global _TEXT_CHUNK_CACHE_BYTES, _AST_CHUNK_CACHE_BYTES
     with _CACHE_LOCK:
         unloaded = list(_MODEL_CACHE.keys())
         _MODEL_CACHE.clear()
         ast_cleared = len(_AST_CHUNK_CACHE)
         _AST_CHUNK_CACHE.clear()
+        _AST_CHUNK_CACHE_BYTES = 0
         prerank_cleared = len(_PRERANK_FILE_TOKEN_CACHE)
         _PRERANK_FILE_TOKEN_CACHE.clear()
         text_cleared = len(_TEXT_CHUNK_CACHE)
@@ -2801,6 +2833,48 @@ def _build_compact_skeleton_header(
     return "\n".join(out_lines)
 
 
+def _split_python_top_level_batches(
+    raw_text: str, target_bytes: int = 32768,
+) -> Optional[List[Tuple[int, str]]]:
+    """Split large Python source at exact indent-0 statement boundaries via stdlib tokenize."""
+    lines = raw_text.splitlines(keepends=True)
+    if not lines:
+        return []
+    indent, in_dec, at_stmt, cuts = 0, False, True, [0]
+    try:
+        for tok in tokenize.generate_tokens(io.StringIO(raw_text).readline):
+            tt = tok.type
+            if tt == tokenize.INDENT:
+                indent += 1
+            elif tt == tokenize.DEDENT:
+                indent = max(0, indent - 1)
+                if indent == 0:
+                    at_stmt = True
+            elif indent == 0:
+                if at_stmt and tt not in (
+                    tokenize.NL, tokenize.COMMENT, tokenize.ENCODING, tokenize.DEDENT, tokenize.ENDMARKER
+                ):
+                    is_cont = tt == tokenize.NAME and tok.string in ("elif", "else", "except", "finally")
+                    if not in_dec and not is_cont and tok.start[0] - 1 > cuts[-1]:
+                        cuts.append(tok.start[0] - 1)
+                    in_dec, at_stmt = tok.string == "@", False
+                elif tt == tokenize.NEWLINE:
+                    at_stmt = True
+    except (tokenize.TokenError, IndentationError, SyntaxError):
+        return None
+    batches: List[Tuple[int, str]] = []
+    b_s, b_bytes = 0, 0
+    for idx_c in range(1, len(cuts)):
+        c_ln, prev_ln = cuts[idx_c], cuts[idx_c - 1]
+        b_bytes += sum(len(lines[k]) for k in range(prev_ln, c_ln))
+        if b_bytes >= target_bytes:
+            batches.append((b_s + 1, "".join(lines[b_s:c_ln])))
+            b_s, b_bytes = c_ln, 0
+    if b_s < len(lines):
+        batches.append((b_s + 1, "".join(lines[b_s:])))
+    return batches
+
+
 def _chunk_python_ast(
     file_path: Path,
     raw_text: str,
@@ -2809,12 +2883,15 @@ def _chunk_python_ast(
     limit_hint: int = 0,
 ) -> List[Dict[str, Any]]:
     """Parse Python source into enclosing AST class/function/method spans with DI, bases & skeleton headers."""
-    try:
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore", SyntaxWarning)
-            tree = ast.parse(raw_text)
-    except (SyntaxError, ValueError):
-        return _chunk_markdown_or_text(file_path, raw_text, rel_prefix, max_chars)
+    batches = _split_python_top_level_batches(raw_text) if len(raw_text) > 131072 else None
+    tree: Optional[ast.Module] = None
+    if batches is None:
+        try:
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore", SyntaxWarning)
+                tree = ast.parse(raw_text)
+        except (SyntaxError, ValueError):
+            return _chunk_markdown_or_text(file_path, raw_text, rel_prefix, max_chars)
 
     lines = raw_text.splitlines()
     if not lines:
@@ -2827,42 +2904,59 @@ def _chunk_python_ast(
 
     imported_symbols: List[str] = []
     import_stmt_map: Dict[str, str] = {}
-    for node in tree.body:
-        if isinstance(node, ast.Import):
-            names_short = []
-            for alias in node.names:
-                mod_tail = alias.name.split(".")[-1].lower()
-                if mod_tail and mod_tail not in imported_symbols:
-                    imported_symbols.append(mod_tail)
-                bound = (alias.asname or alias.name.split(".")[-1]).strip()
-                names_short.append(f"{alias.name} as {alias.asname}" if alias.asname else alias.name)
-                if alias.asname and alias.asname.lower() not in imported_symbols:
-                    imported_symbols.append(alias.asname.lower())
-                if bound:
-                    import_stmt_map.setdefault(bound.lower(), f"import {', '.join(names_short[:3])}")
-        elif isinstance(node, ast.ImportFrom):
-            mod_name = node.module or ""
-            if mod_name:
-                mod_tail = mod_name.split(".")[-1].lower()
-                if mod_tail and mod_tail not in imported_symbols:
-                    imported_symbols.append(mod_tail)
-            alias_strs = [
-                f"{a.name} as {a.asname}" if a.asname else a.name
-                for a in node.names[:5]
-                if a.name != "*"
-            ]
-            stmt_short = (
-                f"from {'.' * (node.level or 0)}{mod_name} import {', '.join(alias_strs)}"
-                if alias_strs
-                else ""
-            )
-            for alias in node.names:
-                nm = alias.name.lower()
-                if nm != "*" and nm not in imported_symbols:
-                    imported_symbols.append(nm)
-                bound_low = (alias.asname or alias.name).lower()
-                if stmt_short and bound_low != "*":
-                    import_stmt_map.setdefault(bound_low, stmt_short)
+
+    def _collect_imports_from_body(body_nodes: Sequence[ast.stmt]) -> None:
+        for node in body_nodes:
+            if isinstance(node, ast.Import):
+                names_short = []
+                for alias in node.names:
+                    mod_tail = alias.name.split(".")[-1].lower()
+                    if mod_tail and mod_tail not in imported_symbols:
+                        imported_symbols.append(mod_tail)
+                    bound = (alias.asname or alias.name.split(".")[-1]).strip()
+                    names_short.append(f"{alias.name} as {alias.asname}" if alias.asname else alias.name)
+                    if alias.asname and alias.asname.lower() not in imported_symbols:
+                        imported_symbols.append(alias.asname.lower())
+                    if bound:
+                        import_stmt_map.setdefault(bound.lower(), f"import {', '.join(names_short[:3])}")
+            elif isinstance(node, ast.ImportFrom):
+                mod_name = node.module or ""
+                if mod_name:
+                    mod_tail = mod_name.split(".")[-1].lower()
+                    if mod_tail and mod_tail not in imported_symbols:
+                        imported_symbols.append(mod_tail)
+                alias_strs = [
+                    f"{a.name} as {a.asname}" if a.asname else a.name
+                    for a in node.names[:5]
+                    if a.name != "*"
+                ]
+                stmt_short = (
+                    f"from {'.' * (node.level or 0)}{mod_name} import {', '.join(alias_strs)}"
+                    if alias_strs
+                    else ""
+                )
+                for alias in node.names:
+                    nm = alias.name.lower()
+                    if nm != "*" and nm not in imported_symbols:
+                        imported_symbols.append(nm)
+                    bound_low = (alias.asname or alias.name).lower()
+                    if stmt_short and bound_low != "*":
+                        import_stmt_map.setdefault(bound_low, stmt_short)
+
+    if tree is not None:
+        _collect_imports_from_body(tree.body)
+    elif batches is not None:
+        for _, b_txt in batches:
+            if "import" not in b_txt:
+                continue
+            try:
+                with warnings.catch_warnings():
+                    warnings.simplefilter("ignore", SyntaxWarning)
+                    b_imp_tree = ast.parse(b_txt)
+                _collect_imports_from_body(b_imp_tree.body)
+                del b_imp_tree
+            except (SyntaxError, ValueError):
+                return _chunk_markdown_or_text(file_path, raw_text, rel_prefix, max_chars)
 
     def _node_span(n: ast.AST) -> Tuple[int, int]:
         decs = getattr(n, "decorator_list", None) or []
@@ -2898,7 +2992,9 @@ def _chunk_python_ast(
             sc["_ast_meta"] = meta
             chunks.append(sc)
 
-    for top_node in tree.body:
+    mod_non_def_nodes: List[ast.stmt] = []
+
+    def _process_top_node(top_node: ast.stmt) -> None:
         if isinstance(top_node, (ast.FunctionDef, ast.AsyncFunctionDef)):
             s_ln, e_ln = _node_span(top_node)
             for ln_i in range(s_ln, e_ln + 1):
@@ -3019,28 +3115,62 @@ def _chunk_python_ast(
                         me_ln,
                         m_meta,
                     )
-        if limit_hint > 0 and len(chunks) >= limit_hint:
-            break
+        else:
+            mod_non_def_nodes.append(top_node)
 
-    # Emit uncovered module-level constants / router registrations / preamble blocks (compute AST walk once)
+    mod_meta_acc: Optional[Dict[str, Any]] = None
+    if tree is not None:
+        for top_node in tree.body:
+            _process_top_node(top_node)
+            if limit_hint > 0 and len(chunks) >= limit_hint:
+                break
+        if limit_hint <= 0 or len(chunks) < limit_hint:
+            shallow_mod = ast.Module(body=mod_non_def_nodes, type_ignores=[])
+            mod_meta_acc = _extract_ast_chunk_meta(shallow_mod, "<module>", "module", imported_symbols)
+            mod_meta_acc["canonical_symbol"] = "<module>"
+            mod_meta_acc["skeleton_header"] = ""
+        del tree
+    elif batches is not None:
+        all_non_defs: List[ast.stmt] = []
+        for b_start_ln, b_txt in batches:
+            try:
+                with warnings.catch_warnings():
+                    warnings.simplefilter("ignore", SyntaxWarning)
+                    b_tree = ast.parse(b_txt)
+            except (SyntaxError, ValueError):
+                return _chunk_markdown_or_text(file_path, raw_text, rel_prefix, max_chars)
+            if b_start_ln > 1:
+                ast.increment_lineno(b_tree, b_start_ln - 1)
+            mod_non_def_nodes.clear()
+            for top_node in b_tree.body:
+                _process_top_node(top_node)
+                if limit_hint > 0 and len(chunks) >= limit_hint:
+                    break
+            if mod_non_def_nodes and (limit_hint <= 0 or len(chunks) < limit_hint):
+                all_non_defs.extend(mod_non_def_nodes)
+            mod_non_def_nodes.clear()
+            del b_tree
+            if limit_hint > 0 and len(chunks) >= limit_hint:
+                break
+        if limit_hint <= 0 or len(chunks) < limit_hint:
+            shallow_mod = ast.Module(body=all_non_defs, type_ignores=[])
+            mod_meta_acc = _extract_ast_chunk_meta(shallow_mod, "<module>", "module", imported_symbols)
+            mod_meta_acc["canonical_symbol"] = "<module>"
+            mod_meta_acc["skeleton_header"] = ""
+            del shallow_mod
+        del all_non_defs
+        gc.collect()
+
     if limit_hint <= 0 or len(chunks) < limit_hint:
-        mod_meta_base: Optional[Dict[str, Any]] = None
-
         def _get_mod_meta() -> Dict[str, Any]:
-            nonlocal mod_meta_base
-            if mod_meta_base is None:
-                shallow_mod = ast.Module(
-                    body=[
-                        s
-                        for s in tree.body
-                        if not isinstance(s, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))
-                    ],
-                    type_ignores=[],
-                )
-                mod_meta_base = _extract_ast_chunk_meta(shallow_mod, "<module>", "module", imported_symbols)
-                mod_meta_base["canonical_symbol"] = "<module>"
-                mod_meta_base["skeleton_header"] = ""
-            return dict(mod_meta_base)
+            if mod_meta_acc is not None:
+                return dict(mod_meta_acc)
+            return {
+                "symbol": "<module>", "canonical_symbol": "<module>", "node_kind": "module",
+                "defined_symbols": ["<module>"], "param_and_ann_tokens": [], "called_symbols": [],
+                "async_or_di_symbols": [], "raised_exceptions": [],
+                "imported_symbols": imported_symbols[:64], "skeleton_header": "",
+            }
 
         run_start: Optional[int] = None
         for ln_i in range(1, len(lines) + 1):
@@ -3079,7 +3209,12 @@ def _chunk_python_ast(
     return chunks
 
 
-_AST_CHUNK_CACHE: Dict[Tuple[str, int, int, str, int, int], List[Dict[str, Any]]] = {}
+_AST_CHUNK_CACHE_MAX_BYTES: int = 4 * 1024 * 1024  # 4 MiB byte-bounded cap for Nano RSS
+_AST_CHUNK_CACHE: Dict[
+    Tuple[str, int, int, str, int, int, str],
+    List[Dict[str, Any]],
+] = {}
+_AST_CHUNK_CACHE_BYTES: int = 0
 _TEXT_CHUNK_CACHE_MAX_BYTES: int = 32 * 1024 * 1024  # 32 MiB byte-bounded LRU cap (R-12)
 _TEXT_CHUNK_CACHE: "OrderedDict[Tuple[str, str, int, int, str, int, int], Tuple[int, List[Dict[str, Any]]]]" = (
     OrderedDict()
@@ -3127,27 +3262,103 @@ def _text_cache_put(
         _TEXT_CHUNK_CACHE_BYTES += est_bytes
 
 
+def _ast_cache_put(key: Tuple[str, int, int, str, int, int, str], chunks: Sequence[Mapping[str, Any]]) -> None:
+    global _AST_CHUNK_CACHE_BYTES
+    est_bytes = _estimate_chunks_bytes(chunks)
+    if est_bytes > _AST_CHUNK_CACHE_MAX_BYTES // 2:
+        return
+    frozen = [dict(c) for c in chunks]
+    with _CACHE_LOCK:
+        prev = _AST_CHUNK_CACHE.pop(key, None)
+        if prev is not None:
+            _AST_CHUNK_CACHE_BYTES = max(0, _AST_CHUNK_CACHE_BYTES - _estimate_chunks_bytes(prev))
+        while _AST_CHUNK_CACHE and (
+            (_AST_CHUNK_CACHE_BYTES + est_bytes) > _AST_CHUNK_CACHE_MAX_BYTES or len(_AST_CHUNK_CACHE) >= 4096
+        ):
+            old_chs = _AST_CHUNK_CACHE.pop(next(iter(_AST_CHUNK_CACHE)))
+            _AST_CHUNK_CACHE_BYTES = max(0, _AST_CHUNK_CACHE_BYTES - _estimate_chunks_bytes(old_chs))
+        _AST_CHUNK_CACHE[key] = frozen
+        _AST_CHUNK_CACHE_BYTES += est_bytes
+
+
 _JS_TS_DECL_RE = re.compile(
     r"^(?:export\s+(?:default\s+)?)?(?:async\s+)?function\s+([A-Za-z_$][A-Za-z0-9_$]*)"
     r"|^(?:export\s+)?class\s+([A-Za-z_$][A-Za-z0-9_$]*)"
     r"|^(?:export\s+)?(?:const|let|var)\s+([A-Za-z_$][A-Za-z0-9_$]*)\s*=\s*"
     r"(?:async\s+)?(?:\([^)]*\)|[A-Za-z_$][A-Za-z0-9_$]*)\s*=>"
 )
+_JS_TS_POLYGLOT_DECL_RE = re.compile(
+    r"^(?:export[ \t]+(?:default[ \t]+)?)?(?:abstract[ \t]+)?(?:async[ \t]+)?function\*?[ \t]+"
+    r"([A-Za-z_$][A-Za-z0-9_$]*)"
+    r"|^(?:export[ \t]+(?:default[ \t]+)?)?(?:abstract[ \t]+)?(?:class|interface|type|enum)[ \t]+"
+    r"([A-Za-z_$][A-Za-z0-9_$]*)"
+    r"|^(?:export[ \t]+)?(?:const|let|var)[ \t]+([A-Za-z_$][A-Za-z0-9_$]*)"
+    r"(?:[ \t]*:[ \t]*[^=\n]{1,80})?[ \t]*=[ \t]*"
+    r"(?:async[ \t]+)?(?:\([^)\n]{0,160}\)(?:[ \t]*:[ \t]*[^=\n{]{1,80})?|[A-Za-z_$][A-Za-z0-9_$]*)[ \t]*=>"
+    r"|^(?:module\.)?exports(?:\.([A-Za-z_$][A-Za-z0-9_$]*))?[ \t]*="
+)
+_JS_TS_METHOD_RE = re.compile(
+    r"^(?:(?:public|private|protected|static|async|readonly|override|get|set)[ \t]+){0,4}"
+    r"([A-Za-z_$][A-Za-z0-9_$]*)[ \t]*(?:<[^\n>]{1,64}>)?[ \t]*\([^)\n]{0,160}\)"
+    r"(?:[ \t]*:[ \t]*[^\n{]{1,64})?[ \t]*\{"
+)
+_POLYGLOT_CTRL_WORDS = frozenset(
+    {"if", "else", "for", "while", "switch", "catch", "with", "return", "sizeof", "typeof", "delete", "throw"}
+)
 _GO_RUST_DECL_RE = re.compile(
-    r"^func\s+(?:\([^)]*\)\s*)?([A-Za-z_][A-Za-z0-9_]*)"
-    r"|^type\s+([A-Za-z_][A-Za-z0-9_]*)\s+(?:struct|interface)"
-    r"|^(?:pub(?:\([^)]*\))?\s+)?(?:async\s+)?(?:fn|struct|enum|trait|impl)\s+([A-Za-z_][A-Za-z0-9_]*)"
+    r"^func[ \t]+(?:\([^)\n]{0,120}\)[ \t]*)?([A-Za-z_][A-Za-z0-9_]*)"
+    r"|^type[ \t]+([A-Za-z_][A-Za-z0-9_]*)[ \t]+(?:struct|interface)"
+    r"|^(?:pub(?:\([^)\n]{1,32}\))?[ \t]+)?(?:async[ \t]+)?(?:fn|struct|enum|trait|impl)[ \t]+"
+    r"([A-Za-z_][A-Za-z0-9_]*)"
+)
+_RUST_POLYGLOT_DECL_RE = re.compile(
+    r"^(?:pub(?:\([^)\n]{1,32}\))?[ \t]+)?"
+    r"(?:(?:default|const|async|unsafe|extern(?:[ \t]+\"[^\"\n]{1,16}\")?)[ \t]+){0,4}"
+    r"(?:fn|struct|enum|trait|mod|type)[ \t]+([A-Za-z_][A-Za-z0-9_]*)"
+    r"|^(?:unsafe[ \t]+)?impl(?:<[^\n>]{1,120}>)?[ \t]+"
+    r"(?:[A-Za-z_][A-Za-z0-9_:<>' ,]{0,80}[ \t]+for[ \t]+)?([A-Za-z_][A-Za-z0-9_]*)"
+    r"|^macro_rules![ \t]+([A-Za-z_][A-Za-z0-9_]*)"
+)
+_GO_POLYGLOT_DECL_RE = re.compile(
+    r"^func[ \t]+(?:\([^)\n]{0,120}\)[ \t]*)?([A-Za-z_][A-Za-z0-9_]*)"
+    r"|^type[ \t]+([A-Za-z_][A-Za-z0-9_]*)[ \t]+(?:struct|interface|=)"
+)
+_JAVA_POLYGLOT_DECL_RE = re.compile(
+    r"^(?:(?:public|protected|private|abstract|static|final|sealed|non-sealed|strictfp)[ \t]+){0,5}"
+    r"(?:class|interface|enum|record|@interface)[ \t]+([A-Za-z_][A-Za-z0-9_]*)"
+    r"|^(?:(?:public|protected|private|static|final|abstract|synchronized|native|default)[ \t]+){0,5}"
+    r"(?:<[^\n>]{1,80}>[ \t]+)?[A-Za-z_][A-Za-z0-9_.<>\[\]]{0,64}[ \t]+"
+    r"([A-Za-z_][A-Za-z0-9_]*)[ \t]*\([^)\n]{0,160}\)(?:[ \t]+throws[ \t]+[^\n{]{1,80})?[ \t]*\{"
+)
+_PHP_POLYGLOT_DECL_RE = re.compile(
+    r"^(?:(?:abstract|final|readonly)[ \t]+){0,3}(?:class|interface|trait|enum)[ \t]+([A-Za-z_][A-Za-z0-9_]*)"
+    r"|^(?:(?:public|protected|private|static|final|abstract)[ \t]+){0,4}"
+    r"function[ \t]+&?([A-Za-z_][A-Za-z0-9_]*)[ \t]*\("
+    r"|^namespace[ \t]+([A-Za-z_\\][A-Za-z0-9_\\]*)"
+)
+_CPP_POLYGLOT_TYPE_RE = re.compile(
+    r"^(?:template[ \t]*<[^\n>]{1,120}>[ \t]*)?"
+    r"(?:class|struct|enum(?:[ \t]+class)?|union|namespace)[ \t]+([A-Za-z_][A-Za-z0-9_]*)"
+)
+_CPP_POLYGLOT_FN_RE = re.compile(
+    r"^(?:(?:static|inline|constexpr|consteval|virtual|explicit|"
+    r"extern(?:[ \t]+\"C\")?|friend|__inline__)[ \t]+){0,5}"
+    r"(?:[A-Za-z_~][A-Za-z0-9_:*&<>]{0,48}[ \t]+){1,4}"
+    r"(?:[*&]{1,2}[ \t]*)?([A-Za-z_~][A-Za-z0-9_:~]*)[ \t]*\([^)\n]{0,160}\)"
+    r"(?:[ \t]*(?:const|noexcept|override|final)){0,4}(?:[ \t]*->[ \t]*[^\n{]{1,64})?[ \t]*\{?$"
 )
 _CS_DECL_RE = re.compile(
-    r"^\s*(?:public|private|protected|internal|static|async|virtual|override|sealed|partial|\s)+"
-    r"(?:class|struct|interface|enum|record)\s+([A-Za-z_][A-Za-z0-9_]*)"
-    r"|^\s*(?:public|private|protected|internal|static|async|virtual|override|\s)+"
-    r"[A-Za-z_][A-Za-z0-9_<>,\[\]\s?]*\s+([A-Za-z_][A-Za-z0-9_]*)\s*\("
+    r"^(?:(?:public|private|protected|internal|static|async|virtual|"
+    r"override|sealed|partial|abstract|readonly)[ \t]+){0,6}"
+    r"(?:class|struct|interface|enum|record|namespace)[ \t]+([A-Za-z_][A-Za-z0-9_.]*)"
+    r"|^(?:(?:public|private|protected|internal|static|async|virtual|"
+    r"override|sealed|abstract)[ \t]+){1,6}"
+    r"[A-Za-z_][A-Za-z0-9_<>,\[\]?]{0,64}[ \t]+([A-Za-z_][A-Za-z0-9_]*)[ \t]*\("
 )
-_CSS_SEL_RE = re.compile(r"^\s*([.#@A-Za-z_*:\[][^{;\n]{0,79})\{\s*(?:/\*.*)?$")
+_CSS_SEL_RE = re.compile(r"^[ \t]*([.#@A-Za-z_*:\[][^{;\n]{0,79})\{[ \t]*(?:/\*.*)?$")
 _SQL_DECL_RE = re.compile(
-    r"(?i)^\s*CREATE\s+(?:OR\s+REPLACE\s+)?(?:TABLE|VIEW|MATERIALIZED\s+VIEW|FUNCTION|PROCEDURE|TRIGGER)\s+"
-    r"([A-Za-z0-9_.\"`]+)"
+    r"(?i)^[ \t]*CREATE[ \t]+(?:OR[ \t]+REPLACE[ \t]+)?(?:TABLE|VIEW|MATERIALIZED[ \t]+VIEW|"
+    r"FUNCTION|PROCEDURE|TRIGGER)[ \t]+([A-Za-z0-9_.\"`]+)"
 )
 
 
@@ -3203,112 +3414,532 @@ def _net_brace_delta(
     return opens - closes, in_block_comment, bool(is_sql and last_sig_ch == ";")
 
 
-def _match_brace_decl(stripped: str, ext: str, depth: int) -> Optional[str]:
+_JS_REGEX_PREV_CHARS = frozenset("=(,:[!&|?;{}~^+-*%<>")
+_HEX_CHARS = frozenset("0123456789abcdefABCDEF_")
+_JS_REGEX_PREV_WORDS = frozenset({"return", "throw", "case", "yield", "await", "typeof", "void", "delete", "in", "of"})
+_JS_CTRL_PAREN_WORDS = frozenset({"if", "while", "for", "with"})
+_JS_RHS_EXPORT_RE = re.compile(r"=[ \t]*(?:async[ \t]+)?(?:function\*?|class)[ \t]+([A-Za-z_$][A-Za-z0-9_$]*)")
+_PHP_HEREDOC_ID_RE = re.compile(r"^(?:'([A-Za-z_]\w*)'|\"([A-Za-z_]\w*)\"|([A-Za-z_]\w*))")
+
+
+def _net_brace_delta_stateful(
+    line: str,
+    *,
+    in_block_comment: bool = False,
+    is_sql: bool = False,
+    ext: str = "",
+    raw_quote_delim: Optional[str] = None,
+) -> Tuple[int, bool, bool, Optional[str]]:
+    """O(L) stateful brace scanner for Rust, C/C++, PHP, JS/TS, Go, Java."""
+    ext = ext.lower()
+    is_rust, is_cpp, is_php = ext == ".rs", ext in _POLYGLOT_CPP_EXTS, ext == ".php"
+    is_js, is_go, is_java = ext in _POLYGLOT_JS_TS_EXTS, ext == ".go", ext == ".java"
+
+    if is_php and raw_quote_delim and raw_quote_delim.startswith("php_heredoc:"):
+        done = line.strip().rstrip(";") == raw_quote_delim[12:]
+        return 0, False, False, (None if done else raw_quote_delim)
+    if is_cpp and not in_block_comment and raw_quote_delim is None and line.lstrip().startswith("#"):
+        return 0, False, False, None
+
+    bc_depth = 0
+    if in_block_comment:
+        if is_rust and raw_quote_delim and raw_quote_delim.startswith("rs_bc:"):
+            bc_depth, raw_quote_delim = max(1, int(raw_quote_delim[6:])), None
+        else:
+            bc_depth = 1
+    opens, closes, quote, last_sig_ch, i, n = 0, 0, None, "", 0, len(line)
+    last_word, last_was_word, after_ctrl_paren = "", False, False
+    paren_ctrl: List[bool] = []
+    no_rbracket_after, no_slash_after = n, n
+    while i < n:
+        ch = line[i]
+        if bc_depth > 0:
+            if is_rust and ch == "/" and i + 1 < n and line[i + 1] == "*":
+                bc_depth += 1
+                i += 2
+            elif ch == "*" and i + 1 < n and line[i + 1] == "/":
+                bc_depth -= 1
+                i += 2
+            else:
+                i += 1
+            continue
+        if raw_quote_delim is not None:
+            if raw_quote_delim == "`":
+                if is_js and ch == "\\" and i + 1 < n:
+                    i += 2
+                    continue
+                if ch == "`":
+                    raw_quote_delim = None
+            elif raw_quote_delim.startswith("rust_raw:"):
+                hc = int(raw_quote_delim[9:])
+                if ch == '"' and i + hc < n and line[i + 1:i + 1 + hc] == ("#" * hc):
+                    raw_quote_delim = None
+                    i += 1 + hc
+                    continue
+            elif raw_quote_delim.startswith("cpp_raw:"):
+                end_seq = f'){raw_quote_delim[8:]}"'
+                if ch == ")" and line.startswith(end_seq, i):
+                    raw_quote_delim = None
+                    i += len(end_seq)
+                    continue
+            elif raw_quote_delim == "java_tb":
+                if ch == "\\" and i + 1 < n:
+                    i += 2
+                    continue
+                if ch == '"' and line.startswith('"""', i):
+                    raw_quote_delim = None
+                    i += 3
+                    continue
+            i += 1
+            continue
+        if quote is not None:
+            last_sig_ch, last_was_word, after_ctrl_paren = ch, False, False
+            if ch == "\\" and i + 1 < n:
+                i += 2
+                continue
+            if ch == quote:
+                quote = None
+            i += 1
+            continue
+        if ch == "/" and i + 1 < n and line[i + 1] == "*":
+            bc_depth = 1
+            i += 2
+            continue
+        if (
+            (not is_sql and ch == "/" and i + 1 < n and line[i + 1] == "/")
+            or (is_sql and ch == "-" and i + 1 < n and line[i + 1] == "-")
+            or (is_php and ch == "#")
+        ):
+            break
+        if is_php and ch == "<" and i + 2 < n and line[i + 1] == "<" and line[i + 2] == "<":
+            hm = _PHP_HEREDOC_ID_RE.match(line[i + 3:i + 80].lstrip())
+            if hm:
+                raw_quote_delim = f"php_heredoc:{hm.group(1) or hm.group(2) or hm.group(3)}"
+                break
+        if is_js and ch == "/":
+            can_re = (
+                i < no_slash_after
+                and (
+                    last_sig_ch == ""
+                    or last_sig_ch in _JS_REGEX_PREV_CHARS
+                    or after_ctrl_paren
+                    or (last_was_word and last_word in _JS_REGEX_PREV_WORDS)
+                )
+            )
+            if can_re:
+                j, in_cls, open_cls_pos, closed_re = i + 1, False, -1, False
+                while j < n:
+                    rc = line[j]
+                    if rc == "\\" and j + 1 < n:
+                        j += 2
+                        continue
+                    if rc == "[" and not in_cls:
+                        if j >= no_rbracket_after:
+                            break
+                        in_cls, open_cls_pos = True, j
+                    elif rc == "]" and in_cls:
+                        in_cls = False
+                    elif rc == "/" and not in_cls:
+                        closed_re = True
+                        j += 1
+                        while j < n and line[j].isalpha():
+                            j += 1
+                        break
+                    j += 1
+                if closed_re:
+                    last_sig_ch, last_was_word, after_ctrl_paren, i = "/", False, False, j
+                    continue
+                if j >= n:
+                    if in_cls and open_cls_pos >= 0:
+                        no_rbracket_after = min(no_rbracket_after, open_cls_pos)
+                    elif not in_cls:
+                        no_slash_after = min(no_slash_after, i)
+        if is_js and (ch.isalpha() or ch in ("_", "$")):
+            j = i + 1
+            while j < n and (line[j].isalnum() or line[j] in ("_", "$")):
+                j += 1
+            wlen = j - i
+            last_word = line[i:j] if wlen <= 16 else ""
+            last_was_word, after_ctrl_paren, last_sig_ch, i = True, False, line[j - 1], j
+            continue
+        if is_rust and ch in ("r", "b", "c") and (i == 0 or not (line[i - 1].isalnum() or line[i - 1] == "_")):
+            j = i + (2 if ch in ("b", "c") and i + 1 < n and line[i + 1] == "r" else 1)
+            if j > i + 1 or ch == "r":
+                hc = 0
+                while j + hc < n and line[j + hc] == "#":
+                    hc += 1
+                if j + hc < n and line[j + hc] == '"':
+                    raw_quote_delim = f"rust_raw:{hc}"
+                    i = j + hc + 1
+                    continue
+        if (
+            is_cpp and ch == "R"
+            and (i == 0 or not (line[i - 1].isalnum() or line[i - 1] == "_"))
+            and i + 1 < n and line[i + 1] == '"'
+        ):
+            pp = line.find("(", i + 2, min(n, i + 20))
+            if pp != -1 and not any(dc in line[i + 2:pp] for dc in (" ", "\t", "\\", ")")):
+                raw_quote_delim = f"cpp_raw:{line[i + 2:pp]}"
+                i = pp + 1
+                continue
+        if is_java and ch == '"' and line.startswith('"""', i):
+            raw_quote_delim = "java_tb"
+            i += 3
+            continue
+        if (is_js or is_go) and ch == "`":
+            raw_quote_delim = "`"
+            last_was_word, after_ctrl_paren = False, False
+            i += 1
+            continue
+        if ch == "'":
+            if is_cpp and 0 < i < n - 1 and line[i - 1] in _HEX_CHARS and line[i + 1] in _HEX_CHARS:
+                i += 1
+                continue
+            if is_rust:
+                if i + 2 < n and line[i + 1] != "\\" and line[i + 2] == "'":
+                    last_sig_ch = "'"
+                    i += 3
+                    continue
+                if i + 1 < n and line[i + 1] == "\\":
+                    ec = line.find("'", i + 2, min(n, i + 14))
+                    if ec != -1:
+                        last_sig_ch = "'"
+                        i = ec + 1
+                        continue
+                last_sig_ch = "'"
+                i += 1
+                continue
+            quote = last_sig_ch = "'"
+            last_was_word, after_ctrl_paren = False, False
+        elif ch in ('"', "`"):
+            quote = last_sig_ch = ch
+            last_was_word, after_ctrl_paren = False, False
+        elif ch == "{":
+            opens += 1
+            last_sig_ch, last_was_word, after_ctrl_paren = "{", False, False
+        elif ch == "}":
+            closes += 1
+            last_sig_ch, last_was_word, after_ctrl_paren = "}", False, False
+        elif is_js and ch == "(":
+            paren_ctrl.append(bool(last_was_word and last_word in _JS_CTRL_PAREN_WORDS))
+            last_sig_ch, last_was_word, after_ctrl_paren = "(", False, False
+        elif is_js and ch == ")":
+            after_ctrl_paren = paren_ctrl.pop() if paren_ctrl else False
+            last_sig_ch, last_was_word = ")", False
+        elif not ch.isspace():
+            last_sig_ch, last_was_word, after_ctrl_paren = ch, False, False
+        i += 1
+    if is_rust and bc_depth >= 2:
+        raw_quote_delim = f"rs_bc:{bc_depth}"
+    return opens - closes, bc_depth > 0, bool(is_sql and last_sig_ch == ";"), raw_quote_delim
+
+
+def _match_brace_decl(
+    stripped: str, ext: str, depth: int, parser_policy: str = "legacy",
+) -> Optional[str]:
     if not stripped or stripped.startswith(("//", "/*", "*", "--", "#")):
         return None
-    m = None
+    head, m = stripped[:512], None
     if ext == ".css":
-        if depth == 0:
-            m = _CSS_SEL_RE.match(stripped)
+        m = _CSS_SEL_RE.match(head) if depth == 0 else None
     elif ext == ".sql":
-        m = _SQL_DECL_RE.match(stripped)
-    elif ext in (".js", ".jsx", ".ts", ".tsx", ".mjs") and depth <= 1:
-        m = _JS_TS_DECL_RE.match(stripped)
-    elif ext in (".go", ".rs") and depth <= 1:
-        m = _GO_RUST_DECL_RE.match(stripped)
-    elif ext == ".cs" and depth <= 2:
-        m = _CS_DECL_RE.match(stripped)
+        m = _SQL_DECL_RE.match(head)
+    elif parser_policy != "polyglot":
+        if ext in (".js", ".jsx", ".ts", ".tsx", ".mjs") and depth <= 1:
+            m = _JS_TS_DECL_RE.match(head)
+        elif ext in (".go", ".rs") and depth <= 1:
+            m = _GO_RUST_DECL_RE.match(head)
+        elif ext == ".cs" and depth <= 2:
+            m = _CS_DECL_RE.match(head)
+    else:
+        if ext in _POLYGLOT_JS_TS_EXTS and depth <= 1:
+            m = _JS_TS_POLYGLOT_DECL_RE.match(head) or (_JS_TS_METHOD_RE.match(head) if depth == 1 else None)
+            if m is not None and not any(g and g.strip() for g in m.groups()):
+                if head.startswith(("module.exports", "exports")):
+                    rm = _JS_RHS_EXPORT_RE.search(head)
+                    return rm.group(1) if rm else "module.exports"
+        elif ext == ".go" and depth <= 1:
+            m = _GO_POLYGLOT_DECL_RE.match(head)
+        elif ext == ".rs" and depth <= 1:
+            m = _RUST_POLYGLOT_DECL_RE.match(head)
+        elif ext == ".java" and depth <= 2:
+            m = _JAVA_POLYGLOT_DECL_RE.match(head)
+        elif ext == ".php" and depth <= 2:
+            m = _PHP_POLYGLOT_DECL_RE.match(head)
+        elif ext in _POLYGLOT_CPP_EXTS and depth <= 2 and not head.endswith(";"):
+            m = _CPP_POLYGLOT_TYPE_RE.match(head) or (_CPP_POLYGLOT_FN_RE.match(head) if depth <= 1 else None)
+        elif ext == ".cs" and depth <= 2:
+            m = _CS_DECL_RE.match(head)
     if m is None:
         return None
     for grp in m.groups():
         if grp and grp.strip():
-            return grp.strip()
+            cand = grp.strip()
+            return None if cand.lower() in _POLYGLOT_CTRL_WORDS else cand
     return None
 
 
-def _chunk_brace_code(
+def _build_polyglot_defined_symbols(sym: str) -> List[str]:
+    if not sym or sym == "<module>":
+        return []
+    out: List[str] = []
+    seen: set[str] = set()
+    parts = [sym.lower()]
+    parts.extend(p.lower() for p in re.split(r"[.:/\\~]+", sym) if p)
+    parts.extend(_split_ident_parts(sym))
+    for p in parts:
+        if len(p) >= 2 and p not in seen:
+            seen.add(p)
+            out.append(p)
+    return out[:48]
+
+
+def _emit_decl_chunks(
+    chunks: List[Dict[str, Any]],
     file_path: Path,
-    raw_text: str,
     rel_prefix: str,
+    buf: Sequence[str],
+    buf_start: int,
+    cur_sym: str,
+    cur_decl: str,
     max_chars: int,
-    limit_hint: int = 0,
+) -> None:
+    if not buf or not any(ln.strip() for ln in buf):
+        return
+    label = f"{rel_prefix} > {cur_sym}" if cur_sym else rel_prefix
+    sub = _split_section_lines(
+        file_path=file_path, rel_prefix=rel_prefix, full_breadcrumb=label,
+        parent_breadcrumb=rel_prefix, start_ln=buf_start, s_lines=list(buf),
+        max_chars=max_chars, is_code=True,
+    )
+    meta: Dict[str, Any] = {
+        "symbol": cur_sym or "<module>",
+        "canonical_symbol": cur_sym or "<module>",
+        "node_kind": "decl" if cur_sym else "module",
+        "defined_symbols": _build_polyglot_defined_symbols(cur_sym),
+        "skeleton_header": cur_decl[:160],
+        "called_symbols": [],
+    }
+    for sc in sub:
+        sc["_ast_meta"] = meta
+        chunks.append(sc)
+
+
+def _chunk_brace_code(
+    file_path: Path, raw_text: str, rel_prefix: str, max_chars: int,
+    limit_hint: int = 0, parser_policy: str = "legacy",
 ) -> List[Dict[str, Any]]:
-    """Lightweight stdlib brace/selector declaration chunker for JS/TS/CSS/C#/Go/Rust/SQL."""
+    """Lightweight stdlib brace/selector declaration chunker for polyglot brace languages."""
     lines = raw_text.splitlines()
     if not lines:
         return []
     ext = file_path.suffix.lower()
-    is_sql = ext == ".sql"
-    mod_label = rel_prefix
+    is_sql, is_poly = ext == ".sql", parser_policy == "polyglot"
     chunks: List[Dict[str, Any]] = []
     buf: List[str] = []
-    buf_start = 1
-    cur_sym = ""
-    cur_decl = ""
-    depth = 0
-    in_block_comment = False
-
-    def _flush(end_ln: int) -> None:
-        if not buf or not any(ln.strip() for ln in buf):
-            return
-        label = f"{mod_label} > {cur_sym}" if cur_sym else mod_label
-        sub = _split_section_lines(
-            file_path=file_path,
-            rel_prefix=rel_prefix,
-            full_breadcrumb=label,
-            parent_breadcrumb=mod_label,
-            start_ln=buf_start,
-            s_lines=buf,
-            max_chars=max_chars,
-            is_code=True,
-        )
-        meta: Dict[str, Any] = {
-            "symbol": cur_sym or "<module>",
-            "canonical_symbol": cur_sym or "<module>",
-            "node_kind": "decl" if cur_sym else "module",
-            "skeleton_header": cur_decl[:160],
-            "called_symbols": [],
-        }
-        for sc in sub:
-            sc["_ast_meta"] = meta
-            chunks.append(sc)
+    buf_start, cur_sym, cur_decl, depth = 1, "", "", 0
+    in_bc, raw_q = False, None
 
     for idx_1, line in enumerate(lines, start=1):
-        decl = None if in_block_comment else _match_brace_decl(line.strip(), ext, depth)
+        decl = None if (in_bc or raw_q is not None) else _match_brace_decl(line.strip(), ext, depth, parser_policy)
         if decl is not None and buf and any(ln.strip() for ln in buf):
-            _flush(idx_1 - 1)
+            _emit_decl_chunks(chunks, file_path, rel_prefix, buf, buf_start, cur_sym, cur_decl, max_chars)
             if limit_hint > 0 and len(chunks) >= limit_hint:
                 return chunks[:limit_hint]
-            buf = [line]
-            buf_start = idx_1
-            cur_sym = decl
-            cur_decl = line.strip()
+            buf, buf_start, cur_sym, cur_decl = [line], idx_1, decl, line.strip()
         else:
             if not buf:
                 buf_start = idx_1
             if decl is not None and not cur_sym:
-                cur_sym = decl
-                cur_decl = line.strip()
+                cur_sym, cur_decl = decl, line.strip()
             buf.append(line)
-        delta, in_block_comment, sql_end = _net_brace_delta(
-            line, in_block_comment=in_block_comment, is_sql=is_sql
-        )
+        if is_poly:
+            delta, in_bc, sql_end, raw_q = _net_brace_delta_stateful(
+                line, in_block_comment=in_bc, is_sql=is_sql, ext=ext, raw_quote_delim=raw_q,
+            )
+        else:
+            delta, in_bc, sql_end = _net_brace_delta(line, in_block_comment=in_bc, is_sql=is_sql)
         depth = max(0, depth + delta)
         should_flush = (cur_sym and sql_end) if is_sql else (
-            not in_block_comment and cur_sym and depth == 0 and len(buf) >= 2
+            not in_bc and raw_q is None and cur_sym and depth == 0 and len(buf) >= 2
         )
         if should_flush:
-            _flush(idx_1)
+            _emit_decl_chunks(chunks, file_path, rel_prefix, buf, buf_start, cur_sym, cur_decl, max_chars)
             if limit_hint > 0 and len(chunks) >= limit_hint:
                 return chunks[:limit_hint]
-            buf = []
-            cur_sym = ""
-            cur_decl = ""
+            buf, cur_sym, cur_decl = [], "", ""
 
-    _flush(len(lines))
-    if not chunks:
-        return _chunk_markdown_or_text(file_path, raw_text, rel_prefix, max_chars)
-    return chunks[:limit_hint] if limit_hint > 0 else chunks
+    _emit_decl_chunks(chunks, file_path, rel_prefix, buf, buf_start, cur_sym, cur_decl, max_chars)
+    return (_chunk_markdown_or_text(file_path, raw_text, rel_prefix, max_chars) if not chunks
+            else (chunks[:limit_hint] if limit_hint > 0 else chunks))
+
+
+_RB_MOD_CLS_RE = re.compile(r"^(module|class)[ \t]+([A-Za-z_][A-Za-z0-9_:]*)")
+_RB_ENDLESS_DEF_RE = re.compile(
+    r"^def[ \t]+(?:self\.)?([A-Za-z_][A-Za-z0-9_!?]*)(?:[ \t]*\([^)\n]*\))?[ \t]*=(?!=|>|~)"
+)
+_RB_DEF_RE = re.compile(r"^def[ \t]+(?:self\.)?([A-Za-z_][A-Za-z0-9_!?=]*)")
+_RB_OPEN_RE = re.compile(r"^(?:if|unless|case|while|until|for|begin)\b")
+_RB_DO_RE = re.compile(r"(?:\s|^)do(?:[ \t]*\|[^|\n]*\|)?[ \t]*$")
+_RB_HEREDOC_RE = re.compile(
+    r"<<([~-])?(?:'([A-Za-z_][A-Za-z0-9_]*)'|\"([A-Za-z_][A-Za-z0-9_]*)\"|"
+    r"`([A-Za-z_][A-Za-z0-9_]*)`|([A-Za-z_][A-Za-z0-9_]*))"
+)
+
+
+_RB_HEREDOC_PREV_OK = frozenset("=(,[:{;>+-*!&|?")
+_RB_HEREDOC_PREV_WORDS = frozenset({"return", "yield", "puts", "print", "raise", "and", "or", "if", "unless"})
+
+
+def _ruby_scan_line_and_heredocs(line: str) -> Tuple[str, List[Tuple[str, bool]]]:
+    """O(L) single-pass Ruby comment/string stripper + comment/string-safe heredoc detector."""
+    seg = line[:512]
+    out: List[str] = []
+    found: List[Tuple[str, bool]] = []
+    quote: Optional[str] = None
+    last_sig_ch, last_word, last_was_word = "", "", False
+    i, n = 0, len(seg)
+    while i < n:
+        ch = seg[i]
+        if quote is not None:
+            if ch == "\\" and i + 1 < n:
+                i += 2
+                continue
+            if ch == quote:
+                quote = None
+            i += 1
+            continue
+        if ch == "#":
+            break
+        if ch in ("'", '"'):
+            quote, last_sig_ch, last_was_word = ch, ch, False
+            out.append(" ")
+            i += 1
+            continue
+        if ch == "<" and i + 1 < n and seg[i + 1] == "<":
+            no_ws_left = i > 0 and (seg[i - 1].isalnum() or seg[i - 1] in "_])")
+            is_singleton_cls = last_was_word and last_word == "class"
+            if not no_ws_left and not is_singleton_cls:
+                hm = _RB_HEREDOC_RE.match(seg, i)
+                if hm:
+                    term = hm.group(2) or hm.group(3) or hm.group(4) or hm.group(5)
+                    has_mod_or_q = bool(hm.group(1) or hm.group(2) or hm.group(3) or hm.group(4))
+                    bare_ok = (
+                        term != "self"
+                        and (
+                            last_sig_ch == ""
+                            or last_sig_ch in _RB_HEREDOC_PREV_OK
+                            or (last_was_word and last_word in _RB_HEREDOC_PREV_WORDS)
+                        )
+                    )
+                    if term and (has_mod_or_q or bare_ok):
+                        found.append((term, bool(hm.group(1))))
+                        out.append(" ")
+                        last_sig_ch, last_was_word = "<", False
+                        i = hm.end()
+                        continue
+            out.append("<<")
+            last_sig_ch, last_was_word = "<", False
+            i += 2
+            continue
+        if ch.isalpha() or ch == "_":
+            j = i + 1
+            while j < n and (seg[j].isalnum() or seg[j] == "_"):
+                j += 1
+            tok = seg[i:j]
+            out.append(tok)
+            last_word, last_was_word, last_sig_ch, i = tok, True, tok[-1], j
+            continue
+        out.append(ch)
+        if not ch.isspace():
+            last_sig_ch, last_was_word = ch, False
+        i += 1
+    return "".join(out), found
+
+
+def _ruby_strip_strings_and_comment(line: str) -> str:
+    """O(L) single-pass stripper for Ruby string literals and trailing `#` comments."""
+    return _ruby_scan_line_and_heredocs(line)[0]
+
+
+def _chunk_ruby_code(
+    file_path: Path, raw_text: str, rel_prefix: str, max_chars: int, limit_hint: int = 0,
+) -> List[Dict[str, Any]]:
+    """O(L) stdlib Ruby chunker for module/class/def/end, heredocs, =begin/=end, modifiers & endless def."""
+    lines = raw_text.splitlines()
+    if not lines:
+        return []
+    chunks: List[Dict[str, Any]] = []
+    buf: List[str] = []
+    buf_start, cur_sym, cur_decl, depth, in_pod = 1, "", "", 0, False
+    heredocs: List[Tuple[str, bool]] = []
+
+    for idx_1, line in enumerate(lines, start=1):
+        if heredocs:
+            if not buf:
+                buf_start = idx_1
+            buf.append(line)
+            term, strip_i = heredocs[0]
+            if (line.strip() if strip_i else line.rstrip("\r\n")) == term:
+                heredocs.pop(0)
+            continue
+        if in_pod or line.startswith("=begin"):
+            if not buf:
+                buf_start = idx_1
+            buf.append(line)
+            in_pod = not (in_pod and line.startswith("=end"))
+            continue
+
+        stripped_rb, new_heredocs = _ruby_scan_line_and_heredocs(line)
+        head = stripped_rb.strip()
+        if new_heredocs:
+            heredocs.extend(new_heredocs)
+
+        is_endless, decl, opens_block = False, None, False
+        if head:
+            m_mc = _RB_MOD_CLS_RE.match(head)
+            m_ed = None if m_mc else _RB_ENDLESS_DEF_RE.match(head)
+            m_df = None if (m_mc or m_ed) else _RB_DEF_RE.match(head)
+            if m_mc:
+                opens_block, decl = True, (m_mc.group(2) if depth <= 1 else None)
+            elif m_ed:
+                is_endless, decl = True, (m_ed.group(1) if depth <= 1 else None)
+            elif m_df:
+                opens_block, decl = True, (m_df.group(1) if depth <= 2 else None)
+            elif _RB_OPEN_RE.match(head) or _RB_DO_RE.search(head):
+                opens_block = True
+
+        if decl is not None and buf and any(ln.strip() for ln in buf):
+            _emit_decl_chunks(chunks, file_path, rel_prefix, buf, buf_start, cur_sym, cur_decl, max_chars)
+            if limit_hint > 0 and len(chunks) >= limit_hint:
+                return chunks[:limit_hint]
+            buf, buf_start, cur_sym, cur_decl = [line], idx_1, decl, line.strip()
+        else:
+            if not buf:
+                buf_start = idx_1
+            if decl is not None and not cur_sym:
+                cur_sym, cur_decl = decl, line.strip()
+            buf.append(line)
+
+        if is_endless and depth == 0:
+            _emit_decl_chunks(chunks, file_path, rel_prefix, buf, buf_start, cur_sym, cur_decl, max_chars)
+            if limit_hint > 0 and len(chunks) >= limit_hint:
+                return chunks[:limit_hint]
+            buf, cur_sym, cur_decl = [], "", ""
+            continue
+        if opens_block:
+            depth += 1
+        if head == "end" or re.search(r"(?:^|[;\s])end$", head):
+            depth = max(0, depth - 1)
+            if cur_sym and (depth == 0 or (depth <= 2 and _RB_DEF_RE.match(cur_decl))):
+                _emit_decl_chunks(chunks, file_path, rel_prefix, buf, buf_start, cur_sym, cur_decl, max_chars)
+                if limit_hint > 0 and len(chunks) >= limit_hint:
+                    return chunks[:limit_hint]
+                buf, cur_sym, cur_decl = [], "", ""
+
+    _emit_decl_chunks(chunks, file_path, rel_prefix, buf, buf_start, cur_sym, cur_decl, max_chars)
+    return (_chunk_markdown_or_text(file_path, raw_text, rel_prefix, max_chars) if not chunks
+            else (chunks[:limit_hint] if limit_hint > 0 else chunks))
 
 
 def _attach_file_sig(chunks: List[Dict[str, Any]], file_sig: str) -> List[Dict[str, Any]]:
@@ -3328,29 +3959,88 @@ def _resolve_file_stat(file_path: Path, stat_tuple: Optional[Tuple[int, int]]) -
         return 0, -1
 
 
+def _chunk_text_by_ext(
+    file_path: Path, raw_text: str, ref_base: str,
+    *, max_chars: int = 1600, whole_file: bool = False, limit_hint: int = 0, parser_policy: str = "legacy",
+) -> Tuple[List[Dict[str, Any]], bool]:
+    if not raw_text.strip():
+        return [], False
+    ext = file_path.suffix.lower()
+    raw_sig = hashlib.sha1(raw_text.encode("utf-8", errors="ignore")).hexdigest() if len(raw_text.strip()) >= 64 else ""
+    if whole_file:
+        body = _strip_html_fragment(raw_text) if ext in (".html", ".htm") else raw_text
+        if not body.strip():
+            return [], False
+        ch = _make_chunk(file_path, ref_base, file_path.name, 1, max(1, raw_text.count("\n") + 1), body[:max_chars])
+        ch["_full_text"] = body[:240000]
+        return _attach_file_sig([ch], raw_sig), False
+    eff_policy = _normalize_parser_policy(parser_policy)
+    if ext in (".py", ".pyi"):
+        return _attach_file_sig(
+            _chunk_python_ast(file_path, raw_text, ref_base, max_chars, limit_hint=limit_hint), raw_sig
+        ), True
+    if ext in (_POLYGLOT_BRACE_EXTS if eff_policy == "polyglot" else _BRACE_CODE_EXTS):
+        return _attach_file_sig(
+            _chunk_brace_code(
+                file_path, raw_text, ref_base, max_chars, limit_hint=limit_hint, parser_policy=eff_policy
+            ), raw_sig
+        ), True
+    if eff_policy == "polyglot" and ext in _RUBY_EXTS:
+        return _attach_file_sig(
+            _chunk_ruby_code(file_path, raw_text, ref_base, max_chars, limit_hint=limit_hint), raw_sig
+        ), True
+    if ext in (".html", ".htm"):
+        res_txt = _chunk_html(file_path, raw_text, ref_base, max_chars)
+    elif ext == ".jsonl":
+        res_txt = _chunk_jsonl(file_path, raw_text, ref_base, max_chars, limit_hint=limit_hint)
+    elif ext == ".json":
+        res_txt = _chunk_json(file_path, raw_text, ref_base, max_chars, limit_hint=limit_hint)
+    elif ext == ".csv":
+        res_txt = _chunk_csv(file_path, raw_text, ref_base, max_chars, limit_hint=limit_hint)
+    else:
+        res_txt = _chunk_markdown_or_text(file_path, raw_text, ref_base, max_chars)
+    return _attach_file_sig(res_txt, raw_sig), False
+
+
+def chunk_raw_text(
+    rel_path: Union[str, Path], raw_text: str,
+    *, max_chars: int = 1600, whole_file: bool = False, limit_hint: int = 0, parser_policy: str = "polyglot",
+) -> List[Dict[str, Any]]:
+    """Zero-disk streaming chunker for git object-store blobs (Shard 1 <-> Shard 2 seam)."""
+    rel_str = str(rel_path).replace("\\", "/")
+    chunks, _ = _chunk_text_by_ext(
+        Path(str(rel_path)), raw_text, rel_str,
+        max_chars=max_chars, whole_file=whole_file, limit_hint=limit_hint, parser_policy=parser_policy,
+    )
+    for ch in chunks:
+        ch["file"] = rel_str
+        ch["repo_rel"] = rel_str
+    return chunks
+
+
 def chunk_file(
-    file_path: Path,
-    max_chars: int = 1600,
-    whole_file: bool = False,
-    rel_prefix: Optional[str] = None,
-    limit_hint: int = 0,
-    stat_tuple: Optional[Tuple[int, int]] = None,
+    file_path: Path, max_chars: int = 1600, whole_file: bool = False, rel_prefix: Optional[str] = None,
+    limit_hint: int = 0, stat_tuple: Optional[Tuple[int, int]] = None,
+    parser_policy: str = "legacy", cache_chunks: bool = True,
 ) -> List[Dict[str, Any]]:
     """Split a supported file into fence-safe, AST-aware, or structured chunks with line/item refs."""
+    eff_policy = _normalize_parser_policy(parser_policy)
     ref_base = rel_prefix if rel_prefix is not None else file_path.name
     ext = file_path.suffix.lower()
-    is_cached_code = not whole_file and (ext in (".py", ".pyi") or ext in _BRACE_CODE_EXTS)
+    code_exts = (".py", ".pyi") + (
+        tuple(_POLYGLOT_BRACE_EXTS | _RUBY_EXTS) if eff_policy == "polyglot" else tuple(_BRACE_CODE_EXTS)
+    )
+    is_cached_code = not whole_file and (ext in code_exts)
     is_cached_text = not whole_file and not is_cached_code
     mtime_ns, size = _resolve_file_stat(file_path, stat_tuple) if (is_cached_code or is_cached_text) else (0, -1)
     if is_cached_code:
-        ckey = (str(file_path), max_chars, limit_hint, ref_base, mtime_ns, size)
+        ckey = (str(file_path), max_chars, limit_hint, ref_base, mtime_ns, size, eff_policy)
         with _CACHE_LOCK:
             cached_chs = _AST_CHUNK_CACHE.get(ckey)
             if cached_chs is not None:
                 return [dict(c) for c in cached_chs]
-    elif is_cached_text:
-        tkey = (str(file_path), ext, max_chars, limit_hint, ref_base, mtime_ns, size)
-        cached_txt = _text_cache_get(tkey)
+    elif is_cached_text and cache_chunks:
+        cached_txt = _text_cache_get((str(file_path), ext, max_chars, limit_hint, ref_base, mtime_ns, size))
         if cached_txt is not None:
             return cached_txt
 
@@ -3359,100 +4049,41 @@ def chunk_file(
     except OSError as exc:
         print(f"[XLaya] Warning: could not read {file_path}: {exc}", file=sys.stderr)
         return []
-
     if not raw_text.strip():
         return []
 
-    raw_file_sig = (
-        hashlib.sha1(raw_text.encode("utf-8", errors="ignore")).hexdigest()
-        if len(raw_text.strip()) >= 64
-        else ""
-    )
-    lines = raw_text.splitlines()
-
-    if whole_file:
-        body = _strip_html_fragment(raw_text) if ext in (".html", ".htm") else raw_text
-        if not body.strip():
-            return []
-        ch = _make_chunk(
-            file_path,
-            ref_base,
-            file_path.name,
-            1,
-            max(1, len(lines)),
-            body[:max_chars],
-        )
-        ch["_full_text"] = body[:240000]
-        return _attach_file_sig([ch], raw_file_sig)
-
-    if ext in (".py", ".pyi"):
+    if cache_chunks and not whole_file and ext in (".py", ".pyi") and len(raw_text) <= 131072:
         tok_key = f"{file_path}@{mtime_ns}:{size}"
         with _CACHE_LOCK:
-            has_tok_key = tok_key in _PRERANK_FILE_TOKEN_CACHE
-        if not has_tok_key:
-            head_txt = raw_text[:20480]
-            h_all = frozenset(_extract_lexical_tokens(head_txt))
-            d_all: set[str] = set()
-            for dm in re.finditer(
-                r"(?:^|\n)\s*(?:async\s+def|def|class)\s+([A-Za-z_][A-Za-z0-9_]*)", head_txt
-            ):
-                sym_nm = dm.group(1)
-                d_all.update({sym_nm.lower()} | set(_split_ident_parts(sym_nm)))
-            tok_entry = (h_all, frozenset(d_all))
+            has_tok = tok_key in _PRERANK_FILE_TOKEN_CACHE
+        if not has_tok:
+            h_txt = raw_text[:20480]
+            h_all, d_all = frozenset(_extract_lexical_tokens(h_txt)), set()
+            for dm in re.finditer(r"(?:^|\n)\s*(?:async\s+def|def|class)\s+([A-Za-z_]\w*)", h_txt):
+                d_all.update({dm.group(1).lower()} | set(_split_ident_parts(dm.group(1))))
             with _CACHE_LOCK:
                 while len(_PRERANK_FILE_TOKEN_CACHE) >= 16384:
                     _PRERANK_FILE_TOKEN_CACHE.pop(next(iter(_PRERANK_FILE_TOKEN_CACHE)))
-                _PRERANK_FILE_TOKEN_CACHE[tok_key] = tok_entry
-        res_chs = _attach_file_sig(
-            _chunk_python_ast(file_path, raw_text, ref_base, max_chars, limit_hint=limit_hint),
-            raw_file_sig,
-        )
-        ast_copy = [dict(c) for c in res_chs]
-        with _CACHE_LOCK:
-            while len(_AST_CHUNK_CACHE) >= 4096:
-                _AST_CHUNK_CACHE.pop(next(iter(_AST_CHUNK_CACHE)))
-            _AST_CHUNK_CACHE[(str(file_path), max_chars, limit_hint, ref_base, mtime_ns, size)] = ast_copy
-        return res_chs
-    if ext in _BRACE_CODE_EXTS:
-        res_chs = _attach_file_sig(
-            _chunk_brace_code(file_path, raw_text, ref_base, max_chars, limit_hint=limit_hint),
-            raw_file_sig,
-        )
-        ast_copy = [dict(c) for c in res_chs]
-        with _CACHE_LOCK:
-            while len(_AST_CHUNK_CACHE) >= 4096:
-                _AST_CHUNK_CACHE.pop(next(iter(_AST_CHUNK_CACHE)))
-            _AST_CHUNK_CACHE[(str(file_path), max_chars, limit_hint, ref_base, mtime_ns, size)] = ast_copy
-        return res_chs
-    if ext in (".html", ".htm"):
-        res_txt = _attach_file_sig(_chunk_html(file_path, raw_text, ref_base, max_chars), raw_file_sig)
-    elif ext == ".jsonl":
-        res_txt = _attach_file_sig(
-            _chunk_jsonl(file_path, raw_text, ref_base, max_chars, limit_hint=limit_hint),
-            raw_file_sig,
-        )
-    elif ext == ".json":
-        res_txt = _attach_file_sig(
-            _chunk_json(file_path, raw_text, ref_base, max_chars, limit_hint=limit_hint),
-            raw_file_sig,
-        )
-    elif ext == ".csv":
-        res_txt = _attach_file_sig(
-            _chunk_csv(file_path, raw_text, ref_base, max_chars, limit_hint=limit_hint),
-            raw_file_sig,
-        )
-    else:
-        res_txt = _attach_file_sig(
-            _chunk_markdown_or_text(file_path, raw_text, ref_base, max_chars),
-            raw_file_sig,
-        )
-    if is_cached_text:
-        _text_cache_put((str(file_path), ext, max_chars, limit_hint, ref_base, mtime_ns, size), res_txt)
-    return res_txt
+                _PRERANK_FILE_TOKEN_CACHE[tok_key] = (h_all, frozenset(d_all))
+
+    res_chs, is_ast_code = _chunk_text_by_ext(
+        file_path, raw_text, ref_base,
+        max_chars=max_chars, whole_file=whole_file, limit_hint=limit_hint, parser_policy=eff_policy,
+    )
+    raw_len = len(raw_text)
+    del raw_text
+    if cache_chunks and raw_len <= 131072:
+        if is_ast_code:
+            _ast_cache_put((str(file_path), max_chars, limit_hint, ref_base, mtime_ns, size, eff_policy), res_chs)
+        elif is_cached_text:
+            _text_cache_put((str(file_path), ext, max_chars, limit_hint, ref_base, mtime_ns, size), res_chs)
+    return res_chs
 
 
 def _resolve_pattern_alias(pattern: str) -> str:
     norm = (pattern or "").strip().lower()
+    if norm == "polyglot":
+        return POLYGLOT_CODE_PATTERN
     if norm == "web":
         return WEB_CODE_PATTERN
     if norm == "code":
@@ -3934,10 +4565,42 @@ def _is_same_symbol_or_overlap(ch_a: Mapping[str, Any], ch_b: Mapping[str, Any])
     return False
 
 
-def _is_tier2_aux_relpath(rel_posix: str) -> bool:
+_POLYGLOT_TEST_SEGMENTS = frozenset(
+    {"test", "tests", "spec", "specs", "__tests__", "testing", "fixtures", "benches", "testdata"}
+)
+_POLYGLOT_TEST_FILE_LOWER_RE = re.compile(
+    r"^(?:"
+    r"conftest\.py|spec_helper\.rb"
+    r"|test_[^/]+\.(?:py|pyi|rb|php|c|cc|cpp|rs|go|js|ts)"
+    r"|[^/]+_test\.(?:py|pyi|go|rs|c|cc|cpp|cxx|rb|php|js|ts)"
+    r"|[^/]+_spec\.rb"
+    r"|[^/]+\.(?:test|spec)\.(?:js|jsx|ts|tsx|mjs|cjs)"
+    r")$"
+)
+_POLYGLOT_TEST_FILE_CASE_RE = re.compile(
+    r"^(?:[A-Z][A-Za-z0-9_]*Tests?|Test[A-Z][A-Za-z0-9_]*)\.(?:java|php|cs)$"
+)
+
+
+def _is_test_relpath(rel_path: str) -> bool:
+    """Segment-anchored polyglot test path classifier (0 false hits on contest/latest/inspector/aspect)."""
+    parts = [p for p in rel_path.replace("\\", "/").split("/") if p]
+    if not parts:
+        return False
+    if any(seg.lower() in _POLYGLOT_TEST_SEGMENTS for seg in parts[:-1]):
+        return True
+    fname = parts[-1]
+    if _POLYGLOT_TEST_FILE_CASE_RE.match(fname):
+        return True
+    return bool(_POLYGLOT_TEST_FILE_LOWER_RE.match(fname.lower()))
+
+
+def _is_tier2_aux_relpath(rel_posix: str, polyglot: bool = False) -> bool:
     parts = [p.lower() for p in rel_posix.replace("\\", "/").split("/") if p]
     if any(p in _TIER2_AUX_DIRS for p in parts[:-1]):
         return True
+    if polyglot:
+        return _is_test_relpath(rel_posix)
     fname = parts[-1] if parts else ""
     return fname.startswith("test_") or fname.endswith("_test.py") or fname == "conftest.py"
 
@@ -3995,22 +4658,20 @@ def _stat_cache_suffix(fp: Path, stat_map: Optional[Mapping[Path, Tuple[int, int
         return ""
 
 
-def _prerank_repo_files(
-    files: Sequence[Path],
-    scan_root: Optional[Path],
-    query: str,
-    stat_map: Optional[Mapping[Path, Tuple[int, int]]] = None,
-) -> List[Path]:
-    """
-    2-Tier Source-First Lexical Pre-Ranker (F-08):
-      - Returns `files` untouched when 0 `.py`/`.pyi`/brace-code files exist (preserving .md/.json parity).
-      - Prioritizes Tier-1 core package modules over Tier-2 `docs_src/`, `tests/`, `examples/`, `scripts/`,
-        while promoting explicitly referenced or high-overlap Tier-2 files so `max_chunks` never starves core source.
-    """
-    code_exts = (".py", ".pyi") + tuple(_BRACE_CODE_EXTS)
-    if len(files) <= 48 or not any(f.suffix.lower() in code_exts for f in files):
-        return list(files)
+_POLYGLOT_PRERANK_SYM_RE = re.compile(
+    r"(?:^|\n)[ \t]*(?:pub(?:\([^)\n]{1,24}\))?[ \t]+)?(?:export[ \t]+)?(?:async[ \t]+)?"
+    r"(?:def|class|function|fn|func|interface|trait|struct|enum|module)[ \t]+([A-Za-z_][A-Za-z0-9_]*)"
+)
+_POLYGLOT_FILE_REF_RE = re.compile(
+    r"\b([A-Za-z0-9_./\\-]+\."
+    r"(?:py|pyi|js|jsx|ts|tsx|mjs|cjs|mts|cts|go|rs|java|php|rb|c|h|cc|cpp|cxx|hpp|cs|sql))\b",
+    re.IGNORECASE,
+)
 
+
+def _prerank_query_ctx(
+    query: str, is_poly: bool
+) -> Tuple[set[str], List[str], set[str], bool, bool, bool]:
     q_low = query.lower()
     q_toks = list(dict.fromkeys(_extract_lexical_tokens(query)))
     q_ancs = _extract_code_anchors(query)
@@ -4019,17 +4680,68 @@ def _prerank_repo_files(
         rf = (m.group(1) or m.group(3) or "").replace("\\", "/").lower()
         if rf:
             tb_files.add(rf)
-    for m_f in re.finditer(r"\b([A-Za-z0-9_./\\-]+\.(?:py|pyi))\b", query):
+    ref_re = _POLYGLOT_FILE_REF_RE if is_poly else re.compile(r"\b([A-Za-z0-9_./\\-]+\.(?:py|pyi))\b")
+    for m_f in ref_re.finditer(query):
         tb_files.add(m_f.group(1).replace("\\", "/").lower())
-
     wants_docs = any(k in q_low for k in ("docs_src", "tutorial", "example", "docs/"))
     wants_scripts = any(
-        k in q_low
-        for k in ("scripts/", "prepare_release", "release notes", "bump version", "mkdocs", "build script")
+        k in q_low for k in ("scripts/", "prepare_release", "release notes", "bump version", "mkdocs", "build script")
     )
     wants_tests = any(k in q_low for k in ("pytest", "conftest", "unit test", "test_", "_test.py"))
+    if is_poly:
+        wants_tests = wants_tests or any(
+            k in q_low for k in ("rspec", "cargo test", "go test", "phpunit", "junit", "jest", "vitest", "mocha")
+        )
+    return {t for t in q_toks if len(t) >= 3}, q_ancs, tb_files, wants_docs, wants_scripts, wants_tests
 
-    q_set = {t for t in q_toks if len(t) >= 3}
+
+def prerank_repo_paths(
+    rel_paths: Sequence[str], query: str, *, parser_policy: str = "polyglot",
+) -> List[str]:
+    """Zero-NTFS deterministic path-level pre-ranker shared with Shard 2 git streaming."""
+    is_poly = _normalize_parser_policy(parser_policy) == "polyglot"
+    paths_list = list(rel_paths)
+    code_exts = tuple(_POLYGLOT_CODE_EXTS) if is_poly else (".py", ".pyi") + tuple(_BRACE_CODE_EXTS)
+    if len(paths_list) <= 48 or not any(Path(p).suffix.lower() in code_exts for p in paths_list):
+        return paths_list
+    q_set, q_ancs, tb_files, wants_docs, _, wants_tests = _prerank_query_ctx(query, is_poly)
+    t1: List[Tuple[float, int, str]] = []
+    t2: List[Tuple[float, int, str]] = []
+    other: List[Tuple[float, int, str]] = []
+    for idx_p, rp in enumerate(paths_list):
+        rc = rp.replace("\\", "/")
+        rc = rc[4:] if rc.startswith("src/") else rc
+        r_low, fn_low, ext_low = rc.lower(), Path(rc).name.lower(), Path(rc).suffix.lower()
+        ptoks = set(_extract_lexical_tokens(rc.replace("/", " ").replace(".", " "))) & q_set
+        sc = 4.0 * len(ptoks) + 9.0 * sum(1 for a in q_ancs if a in r_low)
+        if any(r_low.endswith(tf) or fn_low == tf for tf in tb_files):
+            sc += 65.0
+        if ext_low not in code_exts:
+            other.append((-(sc + (10.0 if wants_docs and ext_low in (".md", ".rst", ".txt") else 0.0)), idx_p, rp))
+        elif _is_tier2_aux_relpath(rc, polyglot=is_poly):
+            t2.append((-(sc + (14.0 if wants_tests and _is_test_relpath(rc) else 0.0)), idx_p, rp))
+        else:
+            t1.append((-(sc + (1.5 if fn_low != "__init__.py" else 0.0)), idx_p, rp))
+    t1.sort()
+    t2.sort()
+    other.sort()
+    return [p for _, _, p in t1] + [p for _, _, p in t2] + [p for _, _, p in other]
+
+
+def _prerank_repo_files(
+    files: Sequence[Path],
+    scan_root: Optional[Path],
+    query: str,
+    stat_map: Optional[Mapping[Path, Tuple[int, int]]] = None,
+    parser_policy: str = "legacy",
+) -> List[Path]:
+    """2-Tier Source-First Lexical Pre-Ranker (F-08)."""
+    is_poly = _normalize_parser_policy(parser_policy) == "polyglot"
+    code_exts = tuple(_POLYGLOT_CODE_EXTS) if is_poly else (".py", ".pyi") + tuple(_BRACE_CODE_EXTS)
+    if len(files) <= 48 or not any(f.suffix.lower() in code_exts for f in files):
+        return list(files)
+
+    q_set, q_ancs, tb_files, wants_docs, wants_scripts, wants_tests = _prerank_query_ctx(query, is_poly)
     tier1_candidates: List[Tuple[int, Path, str, set[str], set[str], set[str]]] = []
     tier2_scored: List[Tuple[float, int, Path]] = []
     other_files: List[Tuple[int, Path]] = []
@@ -4047,7 +4759,7 @@ def _prerank_repo_files(
         rel = _rel_ref_prefix(fp, scan_root).replace("\\", "/")
         rel_clean = rel[4:] if rel.startswith("src/") else rel
         rel_low = rel_clean.lower()
-        is_t2 = _is_tier2_aux_relpath(rel_clean)
+        is_t2 = _is_tier2_aux_relpath(rel_clean, polyglot=is_poly)
         path_toks = set(_extract_lexical_tokens(rel_clean.replace("/", " ").replace(".", " "))) & q_set
 
         if is_t2:
@@ -4085,14 +4797,15 @@ def _prerank_repo_files(
                 sc += 18.0
             if wants_docs and ("docs_src/" in rel_low or "examples/" in rel_low):
                 sc += 14.0
-            if wants_tests and ("test" in rel_low):
+            if wants_tests and (_is_test_relpath(rel_clean) if is_poly else ("test" in rel_low)):
                 sc += 14.0
             tier2_scored.append((-sc, idx_f, fp))
         else:
             head_hits: set[str] = set()
             def_hits: set[str] = set()
             if need_head_scan and q_set:
-                ckey = f"{fp}{_stat_cache_suffix(fp, stat_map)}"
+                pfx_k = "pg:" if is_poly else ""
+                ckey = f"{pfx_k}{fp}{_stat_cache_suffix(fp, stat_map)}"
                 with _CACHE_LOCK:
                     cached_pair = _PRERANK_FILE_TOKEN_CACHE.get(ckey)
                 if cached_pair is None:
@@ -4101,9 +4814,10 @@ def _prerank_repo_files(
                             head_txt = fh.read(20480).decode("utf-8", errors="ignore")
                         h_all = frozenset(_extract_lexical_tokens(head_txt))
                         d_all: set[str] = set()
-                        for dm in re.finditer(
-                            r"(?:^|\n)\s*(?:async\s+def|def|class)\s+([A-Za-z_][A-Za-z0-9_]*)", head_txt
-                        ):
+                        sym_re = _POLYGLOT_PRERANK_SYM_RE if is_poly else re.compile(
+                            r"(?:^|\n)\s*(?:async\s+def|def|class)\s+([A-Za-z_][A-Za-z0-9_]*)"
+                        )
+                        for dm in sym_re.finditer(head_txt):
                             sym_nm = dm.group(1)
                             d_all.update({sym_nm.lower()} | set(_split_ident_parts(sym_nm)))
                         cached_pair = (h_all, frozenset(d_all))
@@ -4384,13 +5098,26 @@ def _match_chunks_to_symbol_keys(
     return matched
 
 
+_NON_PY_CODE_EXTS = _POLYGLOT_CODE_EXTS - {".py", ".pyi"}
+
+
 def _extract_a1_components(
-    chunks: Sequence[Mapping[str, Any]], query: str
+    chunks: Sequence[Mapping[str, Any]],
+    query: str,
+    *,
+    parser_policy: str = "legacy",
 ) -> Optional[Tuple[Any, ...]]:
     """Compute normalized A1 channels {0,1,2,6,7} and shared lexical/AST indices."""
     m_len = len(chunks)
     if m_len == 0 or not query.strip():
         return None
+
+    eff_policy = _normalize_parser_policy(parser_policy)
+    has_poly_ext = any(
+        Path(str(ch.get("file") or ch.get("repo_rel") or ch.get("name") or "")).suffix.lower() in _NON_PY_CODE_EXTS
+        for ch in chunks
+    )
+    use_polyglot_tests = (eff_policy == "polyglot") or has_poly_ext
 
     q_low = query.lower()
     q_unique = list(dict.fromkeys(_extract_lexical_tokens(query)))
@@ -4402,6 +5129,10 @@ def _extract_a1_components(
     q_ident_stems.update(qt for qt in q_unique if len(qt) >= 4)
 
     q_wants_tests = any(w in q_low for w in ("pytest", "conftest", "unit test", "test_", "_test.py"))
+    if use_polyglot_tests:
+        q_wants_tests = q_wants_tests or any(
+            w in q_low for w in ("rspec", "cargo test", "go test", "phpunit", "junit", "jest", "vitest", "mocha")
+        )
     async_kws = ("astream", "async", "await", "coroutine", "depends", "dependency", "lifespan", "middleware", "asgi")
     q_wants_async = any(w in q_low for w in async_kws)
     q_exceptions = {m.group(1).lower() for m in _EXCEPTION_TOKEN_RE.finditer(query)}
@@ -4411,7 +5142,13 @@ def _extract_a1_components(
             tb_refs.append((m.group(1).replace("\\", "/").lower(), int(m.group(2))))
         elif m.group(3):
             tb_refs.append((m.group(3).replace("\\", "/").lower(), int(m.group(4))))
-    for m_file in re.finditer(r"\b([A-Za-z0-9_./\\-]+\.(?:py|pyi|toml|yaml|yml|md))\b", query):
+    file_ext_pat = (
+        r"\b([A-Za-z0-9_./\\-]+\.(?:py|pyi|toml|yaml|yml|md|js|jsx|ts|tsx|mjs|cjs|mts|cts|"
+        r"go|rs|java|php|rb|c|h|cc|cpp|cxx|hpp|cs|sql))\b"
+        if use_polyglot_tests
+        else r"\b([A-Za-z0-9_./\\-]+\.(?:py|pyi|toml|yaml|yml|md))\b"
+    )
+    for m_file in re.finditer(file_ext_pat, query):
         cand_f = m_file.group(1).replace("\\", "/").lower()
         if not any(cand_f == x[0] for x in tb_refs):
             tb_refs.append((cand_f, None))
@@ -4423,11 +5160,16 @@ def _extract_a1_components(
         fpath_low = fpath_val.lower()
         fname_low = str(ch.get("name") or Path(fpath_val).name).lower()
         ref_rel = str(ch.get("ref", "")).split("#", 1)[0]
-        is_test = fname_low.startswith("test_") or fname_low.endswith("_test.py") or any(
-            mk in fpath_low for mk in _TEST_PATH_MARKERS
-        )
+        if use_polyglot_tests:
+            is_test = _is_test_relpath(ref_rel or fpath_val or fname_low)
+            is_t2 = is_test or _is_tier2_aux_relpath(ref_rel, polyglot=True)
+        else:
+            is_test = fname_low.startswith("test_") or fname_low.endswith("_test.py") or any(
+                mk in fpath_low for mk in _TEST_PATH_MARKERS
+            )
+            is_t2 = is_test or _is_tier2_aux_relpath(ref_rel)
         f_test.append(1.0 if (is_test and not q_wants_tests) else 0.0)
-        is_tier2_chunk.append(is_test or _is_tier2_aux_relpath(ref_rel))
+        is_tier2_chunk.append(is_t2)
 
     doc_counters: List[Counter[str]] = []
     doc_lengths: List[int] = []
@@ -4525,12 +5267,17 @@ def _extract_a1_components(
     return f_bm25, f_ident, f_ast, f_test, f_tb, doc_counters, sym_to_chunks, mod_to_chunks, is_tier2_chunk
 
 
-def extract_a1_features(chunks: Sequence[Mapping[str, Any]], query: str) -> List[List[float]]:
+def extract_a1_features(
+    chunks: Sequence[Mapping[str, Any]],
+    query: str,
+    *,
+    parser_policy: str = "legacy",
+) -> List[List[float]]:
     """Compute [M x 8] A1-only feature matrix retaining {0,1,2,6,7} and zeroing {3,4,5}."""
     m_len = len(chunks)
     if m_len == 0:
         return []
-    comp = _extract_a1_components(chunks, query)
+    comp = _extract_a1_components(chunks, query, parser_policy=parser_policy)
     if comp is None:
         return [[0.0] * 8 for _ in range(m_len)]
     f_bm25, f_ident, f_ast, f_test, f_tb = comp[:5]
@@ -4551,12 +5298,13 @@ def extract_code_graph_features(
     embeddings_path: Optional[Union[str, Path, Mapping[str, Any]]] = None,
     out_stats: Optional[Dict[str, Any]] = None,
     allow_numpy: bool = True,
+    parser_policy: str = "legacy",
 ) -> List[List[float]]:
     """Compute the normalized [M x 8] cross-regime feature matrix F in [0, 1] across candidate chunks."""
     m_len = len(chunks)
     if m_len == 0:
         return []
-    comp = _extract_a1_components(chunks, query)
+    comp = _extract_a1_components(chunks, query, parser_policy=parser_policy)
     if comp is None:
         return [[0.0] * 8 for _ in range(m_len)]
     f_bm25, f_ident, f_ast, f_test, f_tb, doc_counters, sym_to_chunks, mod_to_chunks, is_tier2_chunk = comp
@@ -5475,6 +6223,7 @@ def _run_sieve_on_chunks(
     file_cap: int = 1,
     cascade_threshold: Optional[float] = None,
     allow_numpy: bool = True,
+    parser_policy: str = "legacy",
 ) -> Dict[str, Any]:
     """Single-Source-of-Truth conformal sieve execution shared across file, in-memory, and triage entrypoints."""
     eff_sieve_mode = _normalize_sieve_mode(sieve_mode)
@@ -5509,7 +6258,7 @@ def _run_sieve_on_chunks(
             chunks, query,
             graph_path=eff_graph_path if not isinstance(eff_graph_path, Mapping) else None,
             embeddings_path=eff_emb_path, out_stats=ext_stats,
-            allow_numpy=allow_numpy,
+            allow_numpy=allow_numpy, parser_policy=parser_policy,
         )
         m_avail = compute_channel_availability(chunks, feat_matrix)
         eff_budget = int(
@@ -5520,7 +6269,7 @@ def _run_sieve_on_chunks(
             top_k=top_k, max_tokens=eff_budget, m_avail=m_avail, dedup_mirrors=dedup_mirrors,
         )
     else:
-        feat_matrix = extract_a1_features(chunks, query)
+        feat_matrix = extract_a1_features(chunks, query, parser_policy=parser_policy)
         m_avail = compute_channel_availability(chunks, feat_matrix)
         w_static = project_sieve_weights_simplex(genome_cfg["w_core"])
         w_core = apply_active_simplex_weights(
@@ -5646,6 +6395,7 @@ def sieve_chunks(
     file_cap: int = 1,
     cascade_threshold: Optional[float] = None,
     allow_numpy: bool = True,
+    parser_policy: str = "legacy",
 ) -> Dict[str, Any]:
     """Zero-disk in-memory sieve entrypoint for pre-chunked spans."""
     t0 = time.perf_counter()
@@ -5677,7 +6427,7 @@ def sieve_chunks(
         dedup_mirrors=dedup_mirrors,
         scan_root=None,
         sieve_mode=sieve_mode, mc_beta=mc_beta, file_cap=file_cap,
-        cascade_threshold=cascade_threshold, allow_numpy=allow_numpy,
+        cascade_threshold=cascade_threshold, allow_numpy=allow_numpy, parser_policy=parser_policy,
     )
     meta = dict(sv["meta"])
     meta["files_scanned"] = len({str(c.get("file", "")) for c in norm_chunks})
@@ -5694,6 +6444,7 @@ def _count_warm_ast_hits(
     probe_files: Sequence[Path],
     max_chars: int,
     stat_map: Mapping[Path, Tuple[int, int]],
+    parser_policy: str = "legacy",
 ) -> int:
     if not probe_files:
         return 0
@@ -5708,8 +6459,9 @@ def _count_warm_ast_hits(
     for ckey in ast_keys:
         if len(ckey) < 6:
             continue
-        p_str, c_chars, c_lim, _rel, mtime_ns, size = ckey
-        if c_chars != max_chars or c_lim != 0 or p_str not in probe_targets:
+        p_str, c_chars, c_lim, _rel, mtime_ns, size = ckey[:6]
+        c_pol = ckey[6] if len(ckey) >= 7 else "legacy"
+        if c_pol != parser_policy or c_chars != max_chars or c_lim != 0 or p_str not in probe_targets:
             continue
         exp_stat = probe_targets[p_str]
         if exp_stat is None or (mtime_ns, size) == exp_stat:
@@ -5738,19 +6490,21 @@ def sieve_code_graph(
     file_cap: int = 1,
     cascade_threshold: Optional[float] = None,
     allow_numpy: bool = True,
+    parser_policy: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Run zero-torch Stage 0+ AST & cross-regime matrix sieve with Slot-1 calibrated conformal abstention."""
     t0 = time.perf_counter()
     eff_sieve_mode = _normalize_sieve_mode(sieve_mode)
+    eff_policy = _normalize_parser_policy(parser_policy, pattern)
     str_paths = [str(p) for p in paths]
     stat_map: Dict[Path, Tuple[int, int]] = {}
     files, scan_root = collect_target_files(str_paths, pattern=pattern, stat_map=stat_map)
-    files = _prerank_repo_files(files, scan_root, query, stat_map=stat_map)
+    files = _prerank_repo_files(files, scan_root, query, stat_map=stat_map, parser_policy=eff_policy)
 
     all_chunks: List[Dict[str, Any]] = []
     large_repo = len(files) > 60
     probe_files = files[: min(len(files), 20)]
-    warm_hits = _count_warm_ast_hits(probe_files, max_chars, stat_map)
+    warm_hits = _count_warm_ast_hits(probe_files, max_chars, stat_map, parser_policy=eff_policy)
     warm_cache = bool(probe_files and warm_hits >= min(10, len(probe_files)))
     if max_files is not None and max_files > 0:
         max_file_scan = min(len(files), int(max_files))
@@ -5770,7 +6524,7 @@ def sieve_code_graph(
         per_f_lim = (
             rem
             if not large_repo
-            else min(rem, (48 if f_rank < 12 else 28) if warm_cache else 24)
+            else min(rem, 24 if eff_policy == "polyglot" else ((48 if f_rank < 12 else 28) if warm_cache else 24))
         )
         f_chs = chunk_file(
             fpath,
@@ -5778,6 +6532,7 @@ def sieve_code_graph(
             rel_prefix=rel_pfx,
             limit_hint=0,
             stat_tuple=stat_map.get(fpath),
+            parser_policy=eff_policy,
         )
         all_chunks.extend(_select_file_top_chunks(f_chs, query, per_f_lim))
         if len(all_chunks) >= max_chunks:
@@ -5798,6 +6553,7 @@ def sieve_code_graph(
         scan_root=scan_root,
         sieve_mode=eff_sieve_mode, mc_beta=mc_beta, file_cap=file_cap,
         cascade_threshold=cascade_threshold, allow_numpy=allow_numpy,
+        parser_policy=eff_policy,
     )
     meta = dict(sv["meta"])
     meta["files_scanned"] = len(files)
@@ -7047,12 +7803,12 @@ def run_triage(
     sieve_mode: str = "legacy",
     mc_beta: float = 0.25,
     file_cap: int = 1,
-    cascade_threshold: Optional[float] = None,
-    allow_numpy: bool = True,
+    cascade_threshold: Optional[float] = None, allow_numpy: bool = True, parser_policy: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Execute the full 3-stage Stage 0 → Stage 1 → Stage 2 semantic triage cascade."""
     t0 = time.perf_counter()
     eff_sieve_mode = _normalize_sieve_mode(sieve_mode)
+    eff_policy = _normalize_parser_policy(parser_policy, pattern)
 
     if mode not in VALID_MODES:
         raise ValueError(f"Unsupported mode {mode!r}; expected one of {sorted(VALID_MODES)}.")
@@ -7131,7 +7887,9 @@ def run_triage(
         stat_map.clear()
         files, scan_root = collect_target_files(paths, pattern=eff_pattern, stat_map=stat_map)
     if mode == "shortlist" and query.strip() and files:
-        files = _prerank_repo_files(files, scan_root, query, stat_map=stat_map)
+        files = _prerank_repo_files(
+            files, scan_root, query, stat_map=stat_map, parser_policy=eff_policy
+        )
 
     if not files:
         return {
@@ -7164,12 +7922,8 @@ def run_triage(
         rel_pfx = _rel_ref_prefix(fpath, scan_root)
         remaining_hint = max(0, hard_cap - len(all_chunks))
         extracted = chunk_file(
-            fpath,
-            max_chars=max_chars,
-            whole_file=whole_file,
-            rel_prefix=rel_pfx,
-            limit_hint=remaining_hint,
-            stat_tuple=stat_map.get(fpath),
+            fpath, max_chars=max_chars, whole_file=whole_file, rel_prefix=rel_pfx, limit_hint=remaining_hint,
+            stat_tuple=stat_map.get(fpath), parser_policy=eff_policy, cache_chunks=(hw["profile"] != "nano"),
         )
         files_chunked += 1
         all_chunks.extend(extracted)
@@ -7275,7 +8029,12 @@ def run_triage(
                 max_tokens=sel_bud, scan_root=scan_root, sieve_mode=eff_sieve_mode,
                 mc_beta=mc_beta, file_cap=file_cap, cascade_threshold=cascade_threshold,
                 allow_numpy=(allow_numpy and hw["profile"] != "nano"),
+                parser_policy=eff_policy,
             )
+            if hw["profile"] == "nano":
+                for _ch in all_chunks:
+                    if isinstance(_ch, dict):
+                        _ch.pop("_lex_tokens", None)
             sel_idxs = sv0["sel_idxs"]
             core_sc = sv0["core_scores"]
             probs = sv0["probs"]
@@ -7294,9 +8053,19 @@ def run_triage(
                 "npz_symbols_matched": sv0_meta["npz_symbols_matched"],
                 **_xsieve_meta_fields(sv0_meta),
             }
+            total_chunks_n = len(all_chunks)
             sel_rank = {idx: pos for pos, idx in enumerate(sel_idxs)}
             enriched = []
-            ordered_all = list(sel_idxs) + [i for i in range(len(all_chunks)) if i not in sel_rank]
+            if hw["profile"] == "nano" and not thorough and (top_k is None or top_k > 0):
+                keep_lim = max(len(sel_idxs), int(top_k) if (top_k is not None and top_k > 0) else 10)
+                ordered_all = list(sel_idxs) + (
+                    [] if keep_lim <= len(sel_idxs) else sorted(
+                        (i for i in range(total_chunks_n) if i not in sel_rank),
+                        key=lambda i: (-probs[i], i),
+                    )[: max(0, keep_lim - len(sel_idxs))]
+                )
+            else:
+                ordered_all = list(sel_idxs) + [i for i in range(total_chunks_n) if i not in sel_rank]
             for i in ordered_all:
                 ch = all_chunks[i]
                 pr_val = round(probs[i], 4)
@@ -7341,6 +8110,10 @@ def run_triage(
                 threshold=threshold,
                 precomputed_lex=[c["lexical_score"] for c in all_chunks],
             )
+            if hw["profile"] == "nano":
+                for _ch in all_chunks:
+                    if isinstance(_ch, dict):
+                        _ch.pop("_lex_tokens", None)
             g_src = "stage0_fallback"
             used_tok = sum(max(1, int(round(_estimate_tokens(c["text"])))) for c in all_chunks[:10])
         if thorough and mode == "rubric":
@@ -7377,7 +8150,7 @@ def run_triage(
             "rubric_preset": rubric_preset if mode == "rubric" else None,
             "files_scanned": len(files),
             "files_chunked": files_chunked,
-            "chunks_evaluated": len(enriched),
+            "chunks_evaluated": len(all_chunks),
             "truncated_chunks": truncated_chunks,
             "vega_escalated": 0,
         }
@@ -7406,27 +8179,25 @@ def run_triage(
             ml_idxs = list(range(len(all_chunks)))
         elif lang == "typed":
             typed_idxs = list(range(len(all_chunks)))
-        elif lang == "ensemble":
+        elif lang == "ensemble" or lang not in ("en", "multi", "typed"):
+            _py_exts = (
+                tuple(_POLYGLOT_CODE_EXTS)
+                if eff_policy == "polyglot"
+                else (".py", ".pyi") + tuple(_BRACE_CODE_EXTS)
+            )
             if not head_is_en:
-                ens_ml_idxs = list(range(len(all_chunks)))
+                if lang == "ensemble":
+                    ens_ml_idxs = list(range(len(all_chunks)))
+                else:
+                    ml_idxs = list(range(len(all_chunks)))
             else:
                 for idx, ch in enumerate(all_chunks):
-                    is_py = str(ch.get("name", "")).lower().endswith((".py", ".pyi") + tuple(_BRACE_CODE_EXTS))
+                    is_py = str(ch.get("name", "")).lower().endswith(_py_exts)
                     is_en_ch = (not NON_ENGLISH_SCRIPT_RE.search(ch["text"])) if is_py else _is_english_text(ch["text"])
-                    if is_en_ch:
-                        ens_en_idxs.append(idx)
+                    if lang == "ensemble":
+                        (ens_en_idxs if is_en_ch else ens_ml_idxs).append(idx)
                     else:
-                        ens_ml_idxs.append(idx)
-        elif not head_is_en:
-            ml_idxs = list(range(len(all_chunks)))
-        else:
-            for idx, ch in enumerate(all_chunks):
-                is_py = str(ch.get("name", "")).lower().endswith((".py", ".pyi") + tuple(_BRACE_CODE_EXTS))
-                is_en_ch = (not NON_ENGLISH_SCRIPT_RE.search(ch["text"])) if is_py else _is_english_text(ch["text"])
-                if is_en_ch:
-                    en_idxs.append(idx)
-                else:
-                    ml_idxs.append(idx)
+                        (en_idxs if is_en_ch else ml_idxs).append(idx)
 
         preds_by_idx: List[Optional[Tuple[Dict[str, Any], str]]] = [None] * len(all_chunks)
         needs_tournament = mode == "classify" and len(labels_dict) > 20
@@ -7695,6 +8466,7 @@ def run_triage(
                 graph_path=graph_path, embeddings_path=embeddings_path, top_k=sel_top,
                 max_tokens=eff_budget, scan_root=scan_root, sieve_mode=eff_sieve_mode,
                 mc_beta=mc_beta, file_cap=file_cap, cascade_threshold=cascade_threshold,
+                parser_policy=eff_policy,
             )
             sel_idxs = sv1["sel_idxs"]
             core_sc = sv1["core_scores"]
@@ -7809,7 +8581,7 @@ def run_triage(
         eff_top_k = int(top_k)
 
     # Mode-specific result slicing (BUG-A5 + R-11 results_truncated_from)
-    pool_len = len(enriched)
+    pool_len = max(len(enriched), int(meta.get("chunks_evaluated", len(enriched))))
     if mode == "contradiction":
         flagged_items = [r for r in enriched if r.get("flagged")]
         meta["flagged_count"] = len(flagged_items)
@@ -8437,7 +9209,7 @@ def _print_human_report(payload: Dict[str, Any], args: argparse.Namespace) -> No
 def build_arg_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description=(
-            "XSieve v3.0.0 (formerly XLaya) — 5-Tier Hardware-Adaptive System 1 → System 1.5 "
+            "XSieve v3.1.0 (formerly XLaya) — 5-Tier Hardware-Adaptive System 1 → System 1.5 "
             "Triage & Cross-Regime Code-Graph Sieve Engine"
         )
     )
@@ -8564,8 +9336,14 @@ def build_arg_parser() -> argparse.ArgumentParser:
         default=DEFAULT_PATTERN,
         help=(
             f"Comma-separated glob patterns for directory scans (default: {DEFAULT_PATTERN}; "
-            "auto-expands to code files for code_audit/shortlist)"
+            "auto-expands to code files for code_audit/shortlist; supports 'polyglot')"
         ),
+    )
+    parser.add_argument(
+        "--parser-policy",
+        choices=["legacy", "polyglot"],
+        default=None,
+        help="Optional parser policy override ('legacy' or 'polyglot')",
     )
     parser.add_argument(
         "--lexical-prefilter",
@@ -8850,7 +9628,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             sieve_weights=args.sieve_weights or None, graph_path=args.graph_path or None,
             embeddings_path=args.embeddings_path or None, resident_cache=False,
             sieve_mode=args.sieve_mode, mc_beta=args.mc_beta, file_cap=args.file_cap,
-            cascade_threshold=args.cascade_threshold,
+            cascade_threshold=args.cascade_threshold, parser_policy=args.parser_policy,
         )
     except ValueError as exc:
         print(f"[XLaya Error] {exc}", file=sys.stderr)

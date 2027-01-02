@@ -18,7 +18,7 @@ import sys
 import threading
 from typing import Any, Dict, List, Optional, Tuple
 
-__version__ = "3.0.0"
+__version__ = "3.1.0"
 PROTOCOL_VERSION_LATEST = "2025-03-26"
 SUPPORTED_PROTOCOL_VERSIONS: Tuple[str, ...] = ("2025-03-26", "2024-11-05")
 _REQUIRED_ANNOTATION_KEYS: Tuple[str, ...] = (
